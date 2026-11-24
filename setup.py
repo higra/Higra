@@ -233,6 +233,7 @@ setup(
     cmdclass=dict(build_ext=CMakeBuild, build_py=BuildPy),
     include_package_data=False,
     python_requires='>=3.10',
+    package_data={"higra.plot": ["*.js"]},
     install_requires=install_requires,
     zip_safe=False,
     license='CeCILL-B',

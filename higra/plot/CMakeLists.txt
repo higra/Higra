@@ -12,6 +12,8 @@ set(PY_FILES
         __init__.py
         plot_graph.py
         plot_tree.py
+        plot_tree_highlight.js
+        tree_utils.py
         utils.py)
 
 set(PYMODULE_COMPONENTS ${PYMODULE_COMPONENTS}
