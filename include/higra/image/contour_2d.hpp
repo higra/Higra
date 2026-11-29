@@ -340,7 +340,11 @@ namespace hg {
                 return m_polyline_contours.end();
             }
 
-            auto operator[](index_t i) {
+            polyline_contour_2d<point_type> &operator[](index_t i) {
+                return m_polyline_contours[i];
+            }
+
+            const polyline_contour_2d<point_type> &operator[](index_t i) const {
                 return m_polyline_contours[i];
             }
 

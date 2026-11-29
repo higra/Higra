@@ -17,6 +17,18 @@ namespace py_contour_2d {
     using namespace hg;
     namespace py = pybind11;
 
+    // Python-style index: negative values count from the end; out of range raises IndexError.
+    template<typename size_type>
+    index_t sequence_index(index_t i, size_type size) {
+        const auto n = static_cast<index_t>(size);
+        if (i < 0) {
+            i += n;
+        }
+        if (i < 0 || i >= n) {
+            throw py::index_error("index out of range");
+        }
+        return i;
+    }
 
     void py_init_contour_segment_2d(pybind11::module &m) {
 
@@ -38,13 +50,16 @@ namespace py_contour_2d {
                   return py::make_iterator(transform_it_t(c.begin(), transform), transform_it_t(c.end(), transform));
                   //return py::make_iterator(c.begin(), c.end());
               },
-              "Iterator on the contour elements of the contour segment. ");
+              "Iterator on the contour elements of the contour segment. ",
+              py::keep_alive<0, 1>());
         c.def("__len__", &class_t::size, "Number of elements in the contour segment.");
         c.def("__getitem__", [](class_t &c, index_t i) {
-            // ::TODO:: return the element directly when points can be converted to Python
-            const auto &e = c[i];
-            return std::make_pair(e.first, std::make_pair(e.second[0], e.second[1]));
-        });
+                  // ::TODO:: return the element directly when points can be converted to Python
+                  const auto &e = c[sequence_index(i, c.size())];
+                  return std::make_pair(e.first, std::make_pair(e.second[0], e.second[1]));
+              },
+              "Contour element at the given index. Negative indices count from the end.",
+              py::arg("index"));
         // ::TODO:: uncomment when points can be converted to Python
         //c.def("first", &class_t::first, "First element of the contour segment.");
         //c.def("last", &class_t::last, "First element of the contour segment.");
@@ -70,12 +85,21 @@ namespace py_contour_2d {
                                      "Note that consecutive segments share their extremities: given two consecutive "
                                      "contour segments s1 and s2, "
                                      "the last element of s1 is equal to the first element of s2.");
-        c.def("__iter__", [](class_t &c) {
-                  return py::make_iterator(c.begin(), c.end());
+        c.def("__iter__", [](py::object self) {
+                  // segments refer to the polyline: obtain them through __getitem__, which keeps it alive
+                  const auto size = static_cast<index_t>(self.cast<const class_t &>().size());
+                  py::list segments;
+                  for (index_t i = 0; i < size; i++) {
+                      segments.append(self.attr("__getitem__")(i));
+                  }
+                  return py::iter(segments);
               },
               "Iterator on the contour segments of the polyline contour. ");
         c.def("__len__", &class_t::size, "Number of segments in the polyline contour.");
-        c.def("__getitem__", [](class_t &c, index_t i) { return c[i]; });
+        c.def("__getitem__", [](class_t &c, index_t i) { return c[sequence_index(i, c.size())]; },
+              "Contour segment at the given index. Negative indices count from the end.",
+              py::keep_alive<0, 1>(),
+              py::arg("index"));
         c.def("subdivide", &class_t::subdivide,
               "Subdivide the line such that the distance between the line\n"
               "joining the extremities of the contour segment and each of its elements is lower than the threshold (\n"
@@ -98,9 +122,17 @@ namespace py_contour_2d {
         c.def("__iter__", [](class_t &c) {
                   return py::make_iterator(c.begin(), c.end());
               },
-              "Iterator on the polyline contours. ");
+              "Iterator on the polyline contours. ",
+              py::keep_alive<0, 1>());
         c.def("__len__", &class_t::size, "Number of polyline contours.");
-        c.def("__getitem__", [](class_t &c, index_t i) { return c[i]; });
+        c.def("__getitem__", [](class_t &c, index_t i) -> polyline_contour_2d & {
+                  return c[sequence_index(i, c.size())];
+              },
+              "Polyline contour at the given index. Negative indices count from the end.\n\n"
+              "The returned polyline contour is part of the contour, not a copy: modifying it, "
+              "for example with ``subdivide``, modifies the contour.",
+              py::return_value_policy::reference_internal,
+              py::arg("index"));
         c.def("subdivide", &class_t::subdivide,
               "Subdivide each segment of the contour such that: "
               "For each segment, the distance between the line joining the extremities "

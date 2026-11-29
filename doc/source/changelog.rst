@@ -259,6 +259,18 @@ Unreleased
   referenced elsewhere, for example ``hg.get_4_adjacency_implicit_graph(shape).adjacent_vertices(v)``, could
   previously return wrong values or crash.
 
+- Fix lifetime errors in the contour classes returned by :func:`~higra.fit_contour_2d`: iterators, polyline
+  contours and contour segments now keep the object they come from alive. Expressions such as ``contour[0][0]`` or
+  ``list(contour[0])`` could previously return wrong values or crash.
+
+- Indexing a :class:`~higra.Contour2d` returns the polyline contour stored in the contour instead of a copy:
+  modifying it, for example with ``subdivide``, modifies the contour. In C++, ``contour_2d::operator[]`` returns a
+  reference.
+
+- Indexing a :class:`~higra.Contour2d`, :class:`~higra.PolylineContour2d` or :class:`~higra.ContourSegment2d`
+  accepts negative indices, which count from the end, and raises ``IndexError`` for an index out of range instead
+  of reading out of bounds.
+
 0.6.13
 ------
 

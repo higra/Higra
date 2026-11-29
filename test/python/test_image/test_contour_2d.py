@@ -8,6 +8,8 @@
 # The full license is in the file LICENSE, distributed with this software. #
 ############################################################################
 
+import gc
+import sys
 import unittest
 import higra as hg
 import numpy as np
@@ -101,6 +103,93 @@ class TestContour2d(unittest.TestCase):
 
         self.assertTrue(np.all(vertex_perimeter == ref_perimeter))
         self.assertTrue(np.all(edge_length == ref_length))
+
+    @staticmethod
+    def get_contour():
+        g = hg.get_4_adjacency_graph((4, 5))
+        data = np.asarray((0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                           0), np.int32)
+        contour = hg.fit_contour_2d(g, (4, 5), data)
+        contour.subdivide(0.000001, False, 0)
+        return contour
+
+    @staticmethod
+    def contour_values(contour):
+        return [[list(segment) for segment in polyline] for polyline in contour]
+
+    def test_contour_getitem_returns_stored_polyline(self):
+        contour = TestContour2d.get_contour()
+        polyline = contour[0]
+        self.assertEqual(len(polyline), 4)
+        polyline.subdivide(1000, False, 0)
+        self.assertEqual(len(polyline), 1)
+        self.assertEqual(len(contour[0]), 1)
+
+        contour = TestContour2d.get_contour()
+        contour[0].subdivide(1000, False, 0)
+        self.assertEqual(len(contour[0]), 1)
+
+    def test_contour_getitem_bounds(self):
+        contour = TestContour2d.get_contour()
+        values = TestContour2d.contour_values(contour)
+        polyline = contour[0]
+        segment = polyline[1]
+
+        for sequence, n in ((contour, 1), (polyline, 4), (segment, 3)):
+            self.assertEqual(len(sequence), n)
+            for i in (n, n + 1, -n - 1, -n - 2):
+                with self.assertRaises(IndexError):
+                    sequence[i]
+
+        self.assertEqual(TestContour2d.contour_values([contour[-1]]), values)
+        self.assertEqual(list(polyline[-1]), values[0][-1])
+        self.assertEqual(list(polyline[-4]), values[0][0])
+        self.assertEqual(segment[-1], values[0][1][-1])
+        self.assertEqual(segment[-3], values[0][1][0])
+
+    def test_contour_references_keep_owner_alive(self):
+        contour = TestContour2d.get_contour()
+        values = TestContour2d.contour_values(contour)
+        base = sys.getrefcount(contour)
+        polyline = contour[0]
+        self.assertEqual(sys.getrefcount(contour), base + 1)
+        it = iter(contour)
+        self.assertEqual(sys.getrefcount(contour), base + 2)
+        del it
+        base_polyline = sys.getrefcount(polyline)
+        segment = polyline[0]
+        self.assertEqual(sys.getrefcount(polyline), base_polyline + 1)
+        segments = list(polyline)
+        self.assertEqual(sys.getrefcount(polyline), base_polyline + 1 + len(segments))
+        base_segment = sys.getrefcount(segment)
+        it = iter(segment)
+        self.assertEqual(sys.getrefcount(segment), base_segment + 1)
+        del it, segments, segment, polyline
+        self.assertEqual(sys.getrefcount(contour), base)
+
+        def reuse_memory():
+            gc.collect()
+            return [TestContour2d.get_contour() for _ in range(10)]
+
+        it = iter(TestContour2d.get_contour())
+        others = reuse_memory()
+        self.assertEqual(TestContour2d.contour_values(it), values)
+
+        polyline = TestContour2d.get_contour()[0]
+        others = reuse_memory()
+        self.assertEqual(TestContour2d.contour_values([polyline]), values)
+
+        segment = TestContour2d.get_contour()[0][1]
+        others = reuse_memory()
+        self.assertEqual(list(segment), values[0][1])
+
+        segments = list(TestContour2d.get_contour()[0])
+        others = reuse_memory()
+        self.assertEqual([list(s) for s in segments], values[0])
+
+        it = iter(TestContour2d.get_contour()[0][1])
+        others = reuse_memory()
+        self.assertEqual(list(it), values[0][1])
 
 
 if __name__ == '__main__':
