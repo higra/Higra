@@ -12,6 +12,7 @@
 
 import higra as hg
 import numpy as np
+from ..hg_utils import _integral_labels
 
 
 def labelisation_2_graph_cut(graph, vertex_labels):
@@ -23,10 +24,11 @@ def labelisation_2_graph_cut(graph, vertex_labels):
     a non zero weight are part of the cut.
 
     :param graph: input graph
-    :param vertex_labels: Weights on the vertices of the graph
+    :param vertex_labels: integer labels of the graph vertices (a floating-point array is accepted if all its values
+        are integers, a :class:`ValueError` is raised otherwise)
     :return: graph edge-weights representing the equivalent cut
     """
-    vertex_labels = hg.linearize_vertex_weights(vertex_labels, graph)
+    vertex_labels = hg.linearize_vertex_weights(_integral_labels(vertex_labels, "vertex_labels"), graph)
     graph_cut = hg.cpp._labelisation_2_graph_cut(graph, vertex_labels)
 
     return graph_cut

@@ -63,13 +63,13 @@ def make_assesser_fragmentation_optimal_cut(tree,
 
     :param tree: input binary hierarchy (Concept :class:`~higra.CptHierarchy`)
     :param ground_truth: labelisation of base graph vertices (non-negative integer labels; they do not need to be
-        contiguous)
+        contiguous; a floating-point array is accepted if all its values are integers)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.OptimalCutMeasure`)
     :param max_regions: maximum number of regions in the cuts (must be positive)
     :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph: index of the leaf of `tree` containing each base graph vertex (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
     :return: an object of type :class:`~higra.AssesserFragmentationOptimalCut`
     """
-    ground_truth = _labels_as_int64(ground_truth)
+    ground_truth = _labels_as_int64(ground_truth, "ground_truth")
     if vertex_map is None:
         return hg.AssesserFragmentationOptimalCut(tree, ground_truth, measure, max_regions=int(max_regions))
     else:
@@ -97,7 +97,7 @@ def assess_fragmentation_optimal_cut(tree,
 
     :param tree: input binary hierarchy (Concept :class:`~higra.CptHierarchy`)
     :param ground_truth: labelisation of base graph vertices (non-negative integer labels; they do not need to be
-        contiguous)
+        contiguous; a floating-point array is accepted if all its values are integers)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.OptimalCutMeasure`)
     :param max_regions: maximum number of regions in the cuts (must be positive)
     :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph: index of the leaf of `tree` containing each base graph vertex (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
@@ -126,7 +126,7 @@ def assess_fragmentation_horizontal_cut(tree,
     :param altitudes: altitudes of the nodes of the input hierarchy (non-negative integer or floating point values, 0
         for the leaves)
     :param ground_truth: labelisation of base graph vertices (non-negative integer labels; they do not need to be
-        contiguous)
+        contiguous; a floating-point array is accepted if all its values are integers)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.PartitionMeasure`)
     :param max_regions: maximum number of regions in the cuts
     :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph: index of the leaf of `tree` containing each base graph vertex (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
@@ -134,7 +134,7 @@ def assess_fragmentation_horizontal_cut(tree,
     """
 
     altitudes = _altitudes_for_binding(altitudes)
-    ground_truth = _labels_as_int64(ground_truth)
+    ground_truth = _labels_as_int64(ground_truth, "ground_truth")
     if vertex_map is None:
         return hg.cpp._assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, measure,
                                                            max_regions=int(max_regions))

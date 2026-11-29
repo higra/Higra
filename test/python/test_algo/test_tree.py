@@ -325,6 +325,25 @@ class TestAlgorithmTree(unittest.TestCase):
                 self.assertEqual(result.shape, altitudes.shape)
                 self.assertEqual(result.dtype, np.float32)
 
+    def test_binary_labelisation_from_markers_float_markers(self):
+        tree = hg.Tree((5, 5, 6, 6, 6, 7, 7, 7))
+        ref = hg.binary_labelisation_from_markers(tree, np.asarray((1, 0, 0, 0, 0)), np.asarray((0, 0, 0, 1, 0)))
+        self.assertTrue(np.all(ref == (1, 1, 0, 0, 0)))
+        # non-zero values belong to the markers, whatever their magnitude
+        for object_value, background_value in ((1, 1), (0.5, 256), (-0.25, 1e10), (np.nan, -3)):
+            for dtype in (np.float32, np.float64):
+                object_marker = np.asarray((object_value, 0, 0, 0, 0), dtype=dtype)
+                background_marker = np.asarray((0, 0, 0, background_value, 0), dtype=dtype)
+                res = hg.binary_labelisation_from_markers(tree, object_marker, background_marker)
+                self.assertTrue(res.dtype == ref.dtype)
+                self.assertTrue(np.all(res == ref))
+                # mixed with an integer marker
+                res = hg.binary_labelisation_from_markers(tree, object_marker, np.asarray((0, 0, 0, 1, 0)))
+                self.assertTrue(np.all(res == ref))
+        with self.assertRaisesRegex(TypeError, "object_marker"):
+            hg.binary_labelisation_from_markers(tree, np.asarray((1, 0, 0, 0, 0), dtype=np.complex128),
+                                                np.asarray((0, 0, 0, 1, 0)))
+
 
 if __name__ == '__main__':
     unittest.main()

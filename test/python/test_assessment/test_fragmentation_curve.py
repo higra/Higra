@@ -439,6 +439,37 @@ class TestFragmentationCurve(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             hg.make_assesser_fragmentation_optimal_cut(tree, ground_truth.tolist(), hg.OptimalCutMeasure.BCE)
 
+    def test_fragmentation_curves_float_labels(self):
+        tree = hg.Tree((8, 8, 9, 9, 10, 10, 11, 13, 12, 12, 11, 13, 14, 14, 14))
+        altitudes = np.asarray((0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 3, 4, 5), dtype=np.float64)
+        # labels 0 and 256 are distinct (they were merged by a conversion to 8 bits)
+        ground_truth = np.asarray((0, 0, 256, 256, 128, 1, 1, 1), dtype=np.int64)
+        for dtype in (np.float32, np.float64):
+            labels = ground_truth.astype(dtype)
+            ref = hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, hg.PartitionMeasure.BCE)
+            res = hg.assess_fragmentation_horizontal_cut(tree, altitudes, labels, hg.PartitionMeasure.BCE)
+            self.assertTrue(np.all(res.scores() == ref.scores()))
+            self.assertTrue(res.num_regions_ground_truth() == 4)
+            ref = hg.assess_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE)
+            res = hg.assess_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
+            self.assertTrue(np.all(res.scores() == ref.scores()))
+            self.assertTrue(res.num_regions_ground_truth() == 4)
+
+        for bad in (0.5, np.nan, np.inf):
+            labels = ground_truth.astype(np.float64)
+            labels[2] = bad
+            with self.assertRaisesRegex(ValueError, "ground_truth"):
+                hg.assess_fragmentation_horizontal_cut(tree, altitudes, labels, hg.PartitionMeasure.BCE)
+            with self.assertRaisesRegex(ValueError, "ground_truth"):
+                hg.make_assesser_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
+            with self.assertRaisesRegex(ValueError, "ground_truth"):
+                hg.assess_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
+        labels = ground_truth.astype(np.complex128)
+        with self.assertRaisesRegex(TypeError, "ground_truth"):
+            hg.assess_fragmentation_horizontal_cut(tree, altitudes, labels, hg.PartitionMeasure.BCE)
+        with self.assertRaisesRegex(TypeError, "ground_truth"):
+            hg.make_assesser_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -136,6 +136,20 @@ class TestEmbedding(unittest.TestCase):
             self.assertTrue(e.test == e2.test)
             self.assertTrue("foo" in e2.__higra_tags__)
 
+    def test_converted_coordinates(self):
+        # arrays without an overload of their own type (floating-point, unsigned) are converted to int64
+        e = hg.EmbeddingGrid2d((10, 300))
+        for dtype in (np.float32, np.float64, np.uint16, np.uint32, np.uint64):
+            with self.subTest(dtype=dtype):
+                self.assertTrue(np.all(e.lin2grid(np.asarray((299, 2999), dtype=dtype)) == ((0, 299), (9, 299))))
+                self.assertTrue(np.all(e.grid2lin(np.asarray(((0, 200), (9, 299)), dtype=dtype)) == (200, 2999)))
+                self.assertTrue(np.all(e.contains(np.asarray(((0, 200), (10, 0)), dtype=dtype)) == (True, False)))
+        # values of uint8 arrays above the int8 range
+        coordinates = np.asarray(((0, 200), (9, 255)), dtype=np.uint8)
+        self.assertTrue(np.all(e.grid2lin(coordinates) == (200, 2955)))
+        self.assertTrue(np.all(e.contains(coordinates) == (True, True)))
+        self.assertTrue(np.all(e.lin2grid(np.asarray((200,), dtype=np.uint8)) == ((0, 200),)))
+
 
 if __name__ == '__main__':
     unittest.main()

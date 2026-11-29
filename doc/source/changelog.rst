@@ -103,12 +103,27 @@ Unreleased
   converted to ``int64``. Any integer dtype is accepted as before, including ``uint64`` labels larger than the
   largest ``int64`` value. Visible differences:
 
-  - floating point labels are truncated to integers; they were previously converted to ``int8``, which changed
-    values outside of the ``int8`` range;
+  - floating-point labels are accepted if all their values are integers, and are converted exactly; they were
+    previously converted to ``int8``, which changed values outside of the ``int8`` range and truncated non-integral
+    values. Non-integral, infinite or NaN values raise ``ValueError``, and complex labels raise ``TypeError``;
   - :func:`~higra.assess_fragmentation_horizontal_cut` accepts Python lists of labels;
   - calling the :class:`~higra.AssesserFragmentationOptimalCut` constructor directly with ``uint64`` labels larger
     than the largest ``int64`` value raises ``RuntimeError``: use
     :func:`~higra.make_assesser_fragmentation_optimal_cut` instead.
+
+- Fix floating-point labels given to :func:`~higra.make_region_adjacency_graph_from_labelisation`,
+  :func:`~higra.labelisation_2_graph_cut`, :func:`~higra.align_hierarchies` and
+  :func:`~higra.project_fine_to_coarse_labelisation`: they were converted to ``int8``, so that distinct labels
+  outside of the ``int8`` range could be merged. They are now accepted if all their values are integers, and are
+  converted exactly; other values raise ``ValueError``, and complex labels raise ``TypeError``. Floating-point markers
+  given to :func:`~higra.binary_labelisation_from_markers` follow the documented rule: every non-zero value belongs to
+  the marker (values such as 0.5 or 256 were previously ignored).
+
+- Fix ``HierarchyAligner.from_labelisation`` and the array versions of :meth:`~higra.EmbeddingGrid2d.contains`,
+  :meth:`~higra.EmbeddingGrid2d.lin2grid` and :meth:`~higra.EmbeddingGrid2d.grid2lin` (and the same methods of the
+  other grid embeddings) with arrays of a type without a dedicated overload, such as floating-point arrays, or
+  unsigned arrays for the embeddings: they were converted to ``int8``, which changed values outside of the ``int8``
+  range. They are now converted to ``int64``.
 
 - :func:`~higra.assess_fragmentation_horizontal_cut` keeps the values of the altitudes: ``float16`` and
   ``longdouble`` altitudes and Python lists of floats were previously truncated to integers, which usually gave a

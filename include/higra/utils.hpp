@@ -159,9 +159,12 @@ namespace hg {
 #define HG_STR(a) #a
 
 
-#define HG_TEMPLATE_SINTEGRAL_TYPES   int8_t, int16_t, int32_t, int64_t
+// int64_t comes first in the integral type lists: when Python bindings are overloaded on these types, an array with
+// no overload of its own type (for example a floating-point array) is converted to the first registered type, and
+// int64_t can hold every integral value of the other types except the largest uint64_t ones.
+#define HG_TEMPLATE_SINTEGRAL_TYPES   int64_t, int8_t, int16_t, int32_t
 
-#define HG_TEMPLATE_INTEGRAL_TYPES    int8_t, uint8_t, int16_t, uint16_t, int32_t, uint32_t, int64_t, uint64_t
+#define HG_TEMPLATE_INTEGRAL_TYPES    int64_t, int8_t, uint8_t, int16_t, uint16_t, int32_t, uint32_t, uint64_t
 
 #define HG_TEMPLATE_FLOAT_TYPES       float, double
 

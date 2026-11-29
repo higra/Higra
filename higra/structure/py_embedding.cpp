@@ -94,7 +94,8 @@ namespace py_embedding {
         add_type_overloads<def_contains<class_t>, HG_TEMPLATE_SINTEGRAL_TYPES>
                 (c,
                  "Takes a n1 x n2 x ... nk  array, with nk = self.dimension(), and returns a boolean array of dimension n1 x n2 x ... n(k-1) "
-                 "indicating if each point is contained in the embedding.");
+                 "indicating if each point is contained in the embedding. "
+                 "Coordinates are integers: an array of another type is converted to int64 (non-integral values are truncated).");
 
         c.def("lin2grid", [](const class_t &e, const index_t a) { return hg::to_array(e.lin2grid(a)); },
               "Compute the nd coordinates of a point given its linear coordinate.",
@@ -103,7 +104,8 @@ namespace py_embedding {
         add_type_overloads<def_lin2grid<class_t>, HG_TEMPLATE_SINTEGRAL_TYPES>
                 (c,
                  "Takes a n1 x n2 x ... nk  array, and returns an array of dimension n1 x n2 x ... nk x self.dimension() "
-                 "where each value, seen as the linear coordinates of a point, has been replaced by the corresponding nd coordinates.");
+                 "where each value, seen as the linear coordinates of a point, has been replaced by the corresponding nd coordinates. "
+                 "Linear coordinates are integers: an array of another type is converted to int64 (non-integral values are truncated).");
 
 
         c.def("grid2lin", [](const class_t &e, const std::vector<hg::index_t> &a) { return e.grid2lin(a); },
@@ -114,7 +116,8 @@ namespace py_embedding {
         add_type_overloads<def_grid2lin<class_t>, HG_TEMPLATE_SINTEGRAL_TYPES>
                 (c,
                  "Takes a n1 x n2 x ... nk  array, with nk = self.dimension(), and returns a uint64 array of dimension n1 x n2 x ... n(k-1) "
-                 "giving the linear coordinate of each point.");
+                 "giving the linear coordinate of each point. "
+                 "Coordinates are integers: an array of another type is converted to int64 (non-integral values are truncated).");
 
 
     }

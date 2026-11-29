@@ -138,5 +138,34 @@ class TestFragmentationCurve(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 hg.assess_partition(candidate, no_ground_truth, measure)
 
+    def test_assess_partition_float_labels(self):
+        candidate = np.asarray((0, 0, 1, 1, 2, 2), dtype=np.int64)
+        ground_truth = np.asarray((0, 0, 0, 1, 1, 1), dtype=np.int64)
+        for measure in (hg.PartitionMeasure.BCE, hg.PartitionMeasure.DHamming, hg.PartitionMeasure.DCovering):
+            # floating-point labels with integer values: same result as int64 labels, including values that do not
+            # fit in 8 bits
+            for values in ((0, 128, 1, 1, 2, 2), (0, 257, 1, 1, 2, 2), (0, 2 ** 40, 1, 1, 2, 2)):
+                ref = hg.assess_partition(np.asarray(values, dtype=np.int64), ground_truth, measure)
+                for dtype in (np.float32, np.float64, np.longdouble):
+                    self.assertTrue(hg.assess_partition(np.asarray(values, dtype=dtype), ground_truth, measure) == ref)
+                    self.assertTrue(hg.assess_partition(ground_truth, np.asarray(values, dtype=dtype), measure) ==
+                                    hg.assess_partition(ground_truth, np.asarray(values, dtype=np.int64), measure))
+            self.assertTrue(hg.assess_partition(candidate.astype(np.float16), ground_truth, measure) ==
+                            hg.assess_partition(candidate, ground_truth, measure))
+
+            for bad in (0.5, np.nan, np.inf, -np.inf, 2.0 ** 63):
+                labels = candidate.astype(np.float64)
+                labels[1] = bad
+                with self.assertRaisesRegex(ValueError, "candidate"):
+                    hg.assess_partition(labels, ground_truth, measure)
+                with self.assertRaisesRegex(ValueError, "ground_truth"):
+                    hg.assess_partition(ground_truth, labels, measure)
+            for dtype in (np.complex64, np.complex128):
+                with self.assertRaisesRegex(TypeError, "candidate"):
+                    hg.assess_partition(candidate.astype(dtype), ground_truth, measure)
+                with self.assertRaisesRegex(TypeError, "ground_truth"):
+                    hg.assess_partition(candidate, ground_truth.astype(dtype), measure)
+
+
 if __name__ == '__main__':
     unittest.main()

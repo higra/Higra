@@ -292,6 +292,25 @@ def filter_weak_frontier_nodes_from_tree(tree, altitudes, edge_weights, strength
     return filter_non_relevant_node_from_tree(tree, altitudes, non_relevant_functor, leaf_graph, canonize_tree)
 
 
+def _binary_marker(marker, name):
+    """
+    Return the indicator function of a marker as a numpy array of integral type.
+
+    Boolean and integer arrays are returned unchanged. Floating-point arrays are replaced by their non-zero
+    indicator, as uint8 (NaN is non-zero). Complex arrays raise a TypeError.
+
+    :param marker: array-like, non-zero values belong to the marker
+    :param name: name of the argument, used in error messages
+    :return: a numpy array
+    """
+    marker = np.asarray(marker)
+    if marker.dtype.kind == 'c':
+        raise TypeError(name + " must be real numbers, got an array of dtype " + str(marker.dtype) + ".")
+    if marker.dtype.kind == 'f':
+        marker = (marker != 0).astype(np.uint8)
+    return marker
+
+
 @hg.argument_helper(hg.CptHierarchy)
 def binary_labelisation_from_markers(tree, object_marker, background_marker, leaf_graph=None):
     """
@@ -314,6 +333,8 @@ def binary_labelisation_from_markers(tree, object_marker, background_marker, lea
         object_marker = hg.linearize_vertex_weights(object_marker, leaf_graph)
         background_marker = hg.linearize_vertex_weights(background_marker, leaf_graph)
 
+    object_marker = _binary_marker(object_marker, "object_marker")
+    background_marker = _binary_marker(background_marker, "background_marker")
     object_marker, background_marker = hg.cast_to_common_type(object_marker, background_marker)
     labels = hg.cpp._binary_labelisation_from_markers(tree, object_marker, background_marker)
 
