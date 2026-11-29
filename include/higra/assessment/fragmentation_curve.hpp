@@ -323,25 +323,34 @@ namespace hg {
     }
 
     /**
-     * This class is used to assess the optimal cuts of a hierarchy of partitions with respect to
-     * a given ground-truth labelisation of its base graph and the BCE measure.
+     * This class is used to assess the optimal cuts of a binary hierarchy of partitions with respect to
+     * a given ground-truth labelisation of its base graph and a given measure.
      */
     class assesser_fragmentation_optimal_cut {
     public:
 
         /**
-         * Create an assesser for hierarchy optimal cuts w.r.t. a given ground-truth partition of hierarchy
-         * leaves and the BCE quality measure. The algorithms will explore optimal cuts containing at most
+         * Create an assesser for hierarchy optimal cuts w.r.t. a given ground-truth partition of the base graph
+         * vertices and the given quality measure. The algorithms will explore optimal cuts containing at most
          * max_regions regions.
          *
          * The labels of the ground truth labelisation must be non-negative integers; they do not need to be
          * contiguous.
          *
+         * If the tree is built on a region adjacency graph, a region that contains no vertex of the base graph
+         * has a score of 0 for every measure.
+         *
+         * Memory usage is linear in the number of tree nodes and base graph vertices. Computation time is
+         * proportional to the sum, over the tree nodes, of the number of distinct ground-truth labels in each
+         * node, plus the cost of the optimal cut search, which grows with max_regions.
+         *
          * @tparam tree_t tree type
          * @tparam T type of labels
-         * @param tree input hierarchy
-         * @param xground_truth ground truth labelisation of the tree leaves
-         * @param vertex_map super-vertices map (if tree is built on a rag, leave empty otherwise)
+         * @param tree input hierarchy (must be a binary tree)
+         * @param ground_truth ground truth labelisation of the base graph vertices
+         * @param measure quality measure
+         * @param vertex_map super-vertices map: tree leaf of each base graph vertex if the tree is built on a
+         * region adjacency graph, leave empty otherwise
          * @param max_regions maximum number of regions in the considered cuts (must be positive).
          */
         template<typename tree_t, typename T>
@@ -565,6 +574,33 @@ namespace hg {
         size_t m_num_regions_ground_truth;
     };
 
+    /**
+     * Fragmentation curve of the horizontal cuts of a hierarchy w.r.t. a given ground-truth partition of the base
+     * graph vertices: the score of each horizontal cut with at most max_regions regions, for a given partition
+     * scorer.
+     *
+     * The labels of the ground truth labelisation must be non-negative integers; they do not need to be
+     * contiguous.
+     *
+     * With the built-in scorers (scorer_partition_BCE, scorer_partition_DHamming and scorer_partition_DCovering),
+     * memory usage is linear in the number of tree nodes and base graph vertices. Other scorers are called on the
+     * card intersection matrix of each cut (one row per region of the cut, one column per ground-truth region),
+     * which needs memory proportional to the number of distinct ground-truth labels times the number of distinct
+     * tree nodes that appear in at least one explored cut.
+     *
+     * @tparam tree_t tree type
+     * @tparam T1 type of altitudes
+     * @tparam T2 type of labels
+     * @tparam scorer_t partition scorer type
+     * @param tree input hierarchy
+     * @param altitudes altitudes of the tree nodes (non-negative, 0 for the leaves)
+     * @param ground_truth ground truth labelisation of the base graph vertices
+     * @param partition_scorer partition scorer
+     * @param vertex_map super-vertices map: tree leaf of each base graph vertex if the tree is built on a
+     * region adjacency graph, leave empty otherwise
+     * @param max_regions maximum number of regions in the considered cuts
+     * @return a fragmentation_curve
+     */
     template<typename tree_t, typename T1, typename T2, typename scorer_t>
     auto assess_fragmentation_horizontal_cut(
             const tree_t &tree,

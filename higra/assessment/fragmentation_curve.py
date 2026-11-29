@@ -53,7 +53,15 @@ def make_assesser_fragmentation_optimal_cut(tree,
         * the leaf graph of the hierarchy if it is not a region adjacency graph
         * the original graph of the leaf graph of the hierarchy if it is a region adjacency graph
 
-    :param tree: input hierarchy (Concept :class:`~higra.CptHierarchy`)
+    If the hierarchy is built on a region adjacency graph, a region that contains no vertex of the base graph has a
+    score of 0 for every measure.
+
+    Memory usage is linear in the size of the hierarchy and of the base graph, whatever the number of ground-truth
+    regions. Computation time grows with the number of distinct ground-truth labels found in each node of the
+    hierarchy: ground truths with many small regions (for example one region per vertex) on deep or unbalanced
+    hierarchies can take much longer than ground truths with a few large regions.
+
+    :param tree: input binary hierarchy (Concept :class:`~higra.CptHierarchy`)
     :param ground_truth: labelisation of base graph vertices (non-negative integer labels; they do not need to be
         contiguous)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.OptimalCutMeasure`)
@@ -84,7 +92,10 @@ def assess_fragmentation_optimal_cut(tree,
         * the leaf graph of the hierarchy if it is not a region adjacency graph
         * the original graph of the leaf graph of the hierarchy if it is a region adjacency graph
 
-    :param tree: input hierarchy (Concept :class:`~higra.CptHierarchy`)
+    See :func:`~higra.make_assesser_fragmentation_optimal_cut` for the score of regions that contain no vertex and for
+    memory usage and computation time.
+
+    :param tree: input binary hierarchy (Concept :class:`~higra.CptHierarchy`)
     :param ground_truth: labelisation of base graph vertices (non-negative integer labels; they do not need to be
         contiguous)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.OptimalCutMeasure`)
@@ -112,7 +123,8 @@ def assess_fragmentation_horizontal_cut(tree,
         * the original graph of the leaf graph of the hierarchy if it is a region adjacency graph
 
     :param tree: input hierarchy (Concept :class:`~higra.CptHierarchy`)
-    :param altitudes: altitudes of the nodes of the input hierarchy
+    :param altitudes: altitudes of the nodes of the input hierarchy (non-negative integer or floating point values, 0
+        for the leaves)
     :param ground_truth: labelisation of base graph vertices (non-negative integer labels; they do not need to be
         contiguous)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.PartitionMeasure`)

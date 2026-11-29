@@ -101,9 +101,11 @@ namespace py_fragmentation_curve {
                   return assesser_fragmentation_optimal_cut(tree, ground_truth, measure,
                                                             xvertex_map, max_regions);
               }),
-              "Create an assesser for hierarchy optimal cuts w.r.t. a given ground-truth partition of hierarchy"
-              "leaves and the given optimal cut measure (see OptimalCutMeasure). The algorithms will explore optimal cuts containing at most "
-              "max_regions regions.",
+              "Create an assesser for hierarchy optimal cuts w.r.t. a given ground-truth partition of the base "
+              "graph vertices and the given optimal cut measure (see OptimalCutMeasure). The algorithms will explore optimal cuts containing at most "
+              "max_regions regions. The ground-truth labels must be non-negative integers no larger than the "
+              "largest int64 value. Prefer make_assesser_fragmentation_optimal_cut, which accepts any "
+              "non-negative integer labels.",
               py::arg("tree"),
               py::arg("ground_truth"),
               py::arg("optimal_cut_measure") = hg::optimal_cut_measure::BCE,
