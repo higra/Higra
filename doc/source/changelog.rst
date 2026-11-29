@@ -253,6 +253,24 @@ Unreleased
   :meth:`~higra.Tree.num_children` return ``int64`` arrays instead of ``uint64`` arrays, like vertex indices.
   Arithmetic between these results and other integer arrays no longer gives floating point arrays.
 
+- The iterators returned by the graph and tree methods (``vertices``, ``edges``, ``out_edges``, ``in_edges``,
+  ``adjacent_vertices``, and :meth:`~higra.Tree.leaves`, :meth:`~higra.Tree.leaves_to_root_iterator` and
+  :meth:`~higra.Tree.root_to_leaves_iterator`) keep their graph alive. Iterating on a graph that was no longer
+  referenced elsewhere, for example ``hg.get_4_adjacency_implicit_graph(shape).adjacent_vertices(v)``, could
+  previously return wrong values or crash.
+
+- Fix lifetime errors in the contour classes returned by :func:`~higra.fit_contour_2d`: iterators, polyline
+  contours and contour segments now keep the object they come from alive. Expressions such as ``contour[0][0]`` or
+  ``list(contour[0])`` could previously return wrong values or crash.
+
+- Indexing a :class:`~higra.Contour2d` returns the polyline contour stored in the contour instead of a copy:
+  modifying it, for example with ``subdivide``, modifies the contour. In C++, ``contour_2d::operator[]`` returns a
+  reference.
+
+- Indexing a :class:`~higra.Contour2d`, :class:`~higra.PolylineContour2d` or :class:`~higra.ContourSegment2d`
+  accepts negative indices, which count from the end, and raises ``IndexError`` for an index out of range instead
+  of reading out of bounds.
+
 0.6.13
 ------
 

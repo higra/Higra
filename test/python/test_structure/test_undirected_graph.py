@@ -10,6 +10,7 @@
 
 import gc
 import weakref
+import sys
 import unittest
 import higra as hg
 import numpy as np
@@ -517,6 +518,29 @@ class TestUndirectedGraph(unittest.TestCase):
         self.assertTrue(getattr(g, "test", None) == getattr(g2, "test", None))
         self.assertTrue(g.test == g2.test)
         self.assertTrue("foo" in g2.__higra_tags__)
+
+    def assert_iterator_keeps_owner_alive(self, make_owner, make_iterator):
+        owner = make_owner()
+        expected = list(make_iterator(owner))
+        base = sys.getrefcount(owner)
+        it = make_iterator(owner)
+        self.assertEqual(sys.getrefcount(owner), base + 1)
+        del it
+        self.assertEqual(sys.getrefcount(owner), base)
+
+        it = make_iterator(make_owner())
+        gc.collect()
+        others = [make_owner() for _ in range(10)]
+        self.assertEqual(list(it), expected)
+
+    def test_iterators_keep_graph_alive(self):
+        make_graph = lambda: hg.get_4_adjacency_graph((3, 3))
+        for make_iterator in (lambda g: g.out_edges(4),
+                              lambda g: g.in_edges(4),
+                              lambda g: g.adjacent_vertices(4),
+                              lambda g: g.vertices(),
+                              lambda g: g.edges()):
+            self.assert_iterator_keeps_owner_alive(make_graph, make_iterator)
 
 
 if __name__ == '__main__':

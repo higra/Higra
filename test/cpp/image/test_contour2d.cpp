@@ -218,6 +218,26 @@ namespace test_contour_2d {
         REQUIRE(is_in_bijection(ref, contours_khalimsky));
     }
 
+    TEST_CASE("contour 2d indexing returns stored polylines", "[contour_2d]") {
+
+        std::array<index_t, 2> shape{4, 5};
+        auto g = get_4_adjacency_graph(shape);
+
+        hg::array<int> data{
+                0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+                0
+        };
+
+        auto contours = fit_contour_2d(g, shape, data);
+        const auto &const_contours = contours;
+        REQUIRE(contours.size() > 0);
+        REQUIRE(&contours[0] == &*contours.begin());
+        REQUIRE(&const_contours[0] == &*const_contours.begin());
+
+        contours[0].subdivide(0.000001, false, 0);
+        REQUIRE(contours[0].size() > 1);
+    }
+
     TEST_CASE("contour 2d subdivide simple 2", "[contour_2d]") {
 
         std::array<index_t, 2> shape{4, 5};
