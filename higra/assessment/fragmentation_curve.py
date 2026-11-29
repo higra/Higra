@@ -19,7 +19,7 @@ def _altitudes_for_binding(altitudes):
 
     Signed integers and booleans are converted to int64, unsigned integers to uint64, and floating-point values to
     float64. These conversions do not change any value, except for floating-point types wider than float64, which
-    are rounded. Other types are returned unchanged.
+    are rounded. Complex altitudes raise a TypeError. Other types are returned unchanged.
 
     :param altitudes: array-like of node altitudes
     :return: a numpy array
@@ -32,6 +32,8 @@ def _altitudes_for_binding(altitudes):
         return hg.cast_to_dtype(altitudes, np.uint64)
     if kind == 'f':
         return hg.cast_to_dtype(altitudes, np.float64)
+    if kind == 'c':
+        raise TypeError("Altitudes must be real numbers, got an array of dtype " + str(altitudes.dtype) + ".")
     return altitudes
 
 

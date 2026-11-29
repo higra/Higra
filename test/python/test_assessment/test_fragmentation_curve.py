@@ -170,6 +170,11 @@ class TestFragmentationCurve(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 hg.assess_fragmentation_horizontal_cut(tree, negative, ground_truth, hg.PartitionMeasure.BCE)
 
+        for complex_altitudes in (altitudes.astype(np.complex128), altitudes.astype(np.complex64),
+                                  (altitudes + 0j).tolist()):
+            with self.assertRaises(TypeError):
+                hg.assess_fragmentation_horizontal_cut(tree, complex_altitudes, ground_truth, hg.PartitionMeasure.BCE)
+
     def test_assess_fragmentation_curve_all_measures_optimal_cut_non_contiguous_labels(self):
         t = hg.Tree((8, 8, 9, 9, 10, 10, 11, 13, 12, 12, 11, 13, 14, 14, 14))
         # label 2 is not used
