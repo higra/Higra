@@ -211,6 +211,15 @@ class TestFragmentationCurve(unittest.TestCase):
                                                               max_regions=1)
         self.assertTrue(assesser.optimal_number_of_regions() == 1)
         self.assertTrue(np.isclose(assesser.optimal_score(), 2.75 / 8))
+        self.assertTrue(np.all(assesser.optimal_partition(1) == assesser.optimal_partition(1)[0]))
+        with self.assertRaises(RuntimeError):
+            assesser.optimal_partition(2)
+
+        # the number of explored regions is limited by the number of leaves
+        assesser = hg.make_assesser_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE)
+        self.assertTrue(np.unique(assesser.optimal_partition(8)).size == 8)
+        with self.assertRaises(RuntimeError):
+            assesser.optimal_partition(9)
 
     def test_horizontal_cut_max_regions_zero(self):
         tree = hg.Tree((11, 11, 11, 12, 12, 16, 13, 13, 13, 14, 14, 17, 16, 15, 15, 18, 17, 18, 18))

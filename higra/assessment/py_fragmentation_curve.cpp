@@ -127,9 +127,12 @@ namespace py_fragmentation_curve {
 
         c.def("optimal_partition",
               &assesser_fragmentation_optimal_cut::optimal_partition,
-              "Labelisation of the tree vertices that corresponds to the optimal cut with"
+              "Labelisation of the tree leaves that corresponds to the optimal cut with "
               "the given number of regions. If the number of regions is equal to 0 (default), the "
-              "global optimal cut it returned (it will contain get_optimal_number_of_regions regions).",
+              "global optimal cut is returned (it will contain optimal_number_of_regions() regions). "
+              "The number of regions must be at most the maximum number of regions explored by the assesser, "
+              "that is the smallest of max_regions and the number of leaves of the tree; a larger value raises "
+              "a RuntimeError.",
               py::arg("num_regions") = 0);
 
         add_type_overloads<def_assesse_horizontal_cut<hg::tree>, int64_t, uint64_t, double>

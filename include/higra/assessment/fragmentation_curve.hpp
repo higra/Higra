@@ -481,17 +481,20 @@ namespace hg {
         }
 
         /**
-         * Labelisation of the base graph that corresponds to the optimal cut with
+         * Labelisation of the tree leaves that corresponds to the optimal cut with
          * the given number of regions. If the number of regions is equal to 0 (default),
-         * the global optimal cut it returned (it will contain get_optimal_number_of_regions regions).
+         * the global optimal cut is returned (it will contain optimal_number_of_regions() regions).
          *
-         * @param num_regions
+         * @param num_regions number of regions of the cut, at most the maximum number of regions explored by the
+         * assesser (the smallest of max_regions and the number of leaves of the tree), or 0
          * @return
          */
         auto optimal_partition(size_t num_regions = 0) const {
             if (num_regions == 0) {
                 num_regions = optimal_number_of_regions();
             }
+            hg_assert(num_regions <= backtracking[root(m_tree)].size(),
+                      "The number of regions must be at most the maximum number of regions explored by the assesser.");
             array_1d<bool> non_cut_nodes({num_vertices(m_tree)}, true);
             std::stack<std::pair<index_t, size_t>> s;
             s.push({root(m_tree), num_regions});

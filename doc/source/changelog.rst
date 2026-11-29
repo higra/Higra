@@ -90,6 +90,10 @@ Unreleased
   cuts. Such a region now contributes 0, as with the other measures and with
   :func:`~higra.assess_fragmentation_horizontal_cut`.
 
+- Fix :meth:`~higra.AssesserFragmentationOptimalCut.optimal_partition` with a number of regions larger than the
+  maximum number of regions explored by the assesser (the smallest of ``max_regions`` and the number of leaves of the
+  tree): it read invalid memory and could crash. It now raises ``RuntimeError``.
+
 - The label arguments of :func:`~higra.assess_partition`, :func:`~higra.assess_fragmentation_horizontal_cut`,
   :func:`~higra.assess_fragmentation_optimal_cut` and :func:`~higra.make_assesser_fragmentation_optimal_cut` are
   converted to ``int64``. Any integer dtype is accepted as before, including ``uint64`` labels larger than the

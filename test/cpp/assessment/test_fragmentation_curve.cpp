@@ -18,6 +18,7 @@
 #include "../test_utils.hpp"
 #include "catch2/matchers/catch_matchers_string.hpp"
 #include <cstring>
+#include <set>
 
 namespace test_fragmentation_curve {
 
@@ -354,6 +355,21 @@ namespace test_fragmentation_curve {
         REQUIRE(assesser.optimal_number_of_regions() == 1);
         REQUIRE(almost_equal(assesser.optimal_score(), 2.75 / num_leaves(t)));
         REQUIRE(assesser.fragmentation_curve().scores().size() == 1);
+        using Catch::Matchers::ContainsSubstring;
+        const char *message = "The number of regions must be at most the maximum number of regions explored";
+        auto one_region = assesser.optimal_partition(1);
+        REQUIRE(one_region.size() == num_leaves(t));
+        REQUIRE(std::set<size_t>(one_region.begin(), one_region.end()).size() == 1);
+        REQUIRE_THROWS_WITH(assesser.optimal_partition(2), ContainsSubstring(message));
+
+        // the number of explored regions is limited by the number of leaves
+        assesser_fragmentation_optimal_cut assesser_all(t, ground_truth, optimal_cut_measure::BCE);
+        REQUIRE(assesser_all.fragmentation_curve().scores().size() == num_leaves(t));
+        auto leaves_partition = assesser_all.optimal_partition(num_leaves(t));
+        REQUIRE(leaves_partition.size() == num_leaves(t));
+        std::set<size_t> distinct(leaves_partition.begin(), leaves_partition.end());
+        REQUIRE(distinct.size() == (size_t) num_leaves(t));
+        REQUIRE_THROWS_WITH(assesser_all.optimal_partition(num_leaves(t) + 1), ContainsSubstring(message));
     }
     namespace {
         // strictly increasing, sparse relabelling of the labels 0 to 3
