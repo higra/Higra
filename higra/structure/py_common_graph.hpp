@@ -68,6 +68,7 @@ namespace py_common_graph {
 
               },
               "Iterator over all out edges from 'vertex'. An out edge is a tuple '(vertex, adjacent_vertex)'.",
+              pybind11::keep_alive<0, 1>(),
               pybind11::arg("vertex"));
 
         c.def("out_degree", [](graph_t &g, vertex_t vertex) {
@@ -137,6 +138,7 @@ namespace py_common_graph {
 
               },
               "Iterator over all in edges from 'vertex'. An in edge is a tuple '(adjacent_vertex, vertex)'.",
+              pybind11::keep_alive<0, 1>(),
               pybind11::arg("vertex"));
 
         c.def("degree", [](graph_t &g, vertex_t vertex) {
@@ -171,6 +173,7 @@ namespace py_common_graph {
                   return pybind11::make_iterator(it.first, it.second);
               },
               "Iterator over all vertices adjacent to the given vertex.",
+              pybind11::keep_alive<0, 1>(),
               pybind11::arg("vertex"));
     }
 
@@ -181,7 +184,8 @@ namespace py_common_graph {
                   auto it = hg::vertices(g);
                   return pybind11::make_iterator(it.first, it.second);
               },
-              "Iterator over all vertices of the graph.");
+              "Iterator over all vertices of the graph.",
+              pybind11::keep_alive<0, 1>());
 
         c.def("num_vertices", [](graph_t &g) { return hg::num_vertices(g); },
               "Return the number of vertices in the graph");
@@ -202,7 +206,8 @@ namespace py_common_graph {
                   auto it2 = edge_iterator(it.second, cpp_edge_2_python<edge_t>);
                   return pybind11::make_iterator(it1, it2);
               },
-              "Iterator over all edges of the graph.");
+              "Iterator over all edges of the graph.",
+              pybind11::keep_alive<0, 1>());
 
         c.def("num_edges", [](graph_t &g) { return hg::num_edges(g); },
               "Return the number of edges in the graph");

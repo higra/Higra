@@ -8,6 +8,8 @@
 # The full license is in the file LICENSE, distributed with this software. #
 ############################################################################
 
+import gc
+import sys
 import unittest
 import higra as hg
 import numpy as np
@@ -148,6 +150,29 @@ class TestRegularGraph(unittest.TestCase):
             self.assertTrue(getattr(e, "test", None) == getattr(e2, "test", None))
             self.assertTrue(e.test == e2.test)
             self.assertTrue("foo" in e2.__higra_tags__)
+
+    def assert_iterator_keeps_owner_alive(self, make_owner, make_iterator):
+        owner = make_owner()
+        expected = list(make_iterator(owner))
+        base = sys.getrefcount(owner)
+        it = make_iterator(owner)
+        self.assertEqual(sys.getrefcount(owner), base + 1)
+        del it
+        self.assertEqual(sys.getrefcount(owner), base)
+
+        it = make_iterator(make_owner())
+        gc.collect()
+        others = [make_owner() for _ in range(10)]
+        self.assertEqual(list(it), expected)
+
+    def test_iterators_keep_graph_alive(self):
+        for make_graph in (lambda: hg.get_4_adjacency_implicit_graph((3, 3)),
+                           lambda: hg.get_8_adjacency_implicit_graph((3, 3))):
+            for make_iterator in (lambda g: g.out_edges(4),
+                                  lambda g: g.in_edges(4),
+                                  lambda g: g.adjacent_vertices(4),
+                                  lambda g: g.vertices()):
+                self.assert_iterator_keeps_owner_alive(make_graph, make_iterator)
 
 
 if __name__ == '__main__':

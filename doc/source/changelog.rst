@@ -253,6 +253,12 @@ Unreleased
   :meth:`~higra.Tree.num_children` return ``int64`` arrays instead of ``uint64`` arrays, like vertex indices.
   Arithmetic between these results and other integer arrays no longer gives floating point arrays.
 
+- The iterators returned by the graph and tree methods (``vertices``, ``edges``, ``out_edges``, ``in_edges``,
+  ``adjacent_vertices``, and :meth:`~higra.Tree.leaves`, :meth:`~higra.Tree.leaves_to_root_iterator` and
+  :meth:`~higra.Tree.root_to_leaves_iterator`) keep their graph alive. Iterating on a graph that was no longer
+  referenced elsewhere, for example ``hg.get_4_adjacency_implicit_graph(shape).adjacent_vertices(v)``, could
+  previously return wrong values or crash.
+
 0.6.13
 ------
 

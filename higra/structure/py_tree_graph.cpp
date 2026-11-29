@@ -233,6 +233,7 @@ namespace py_tree_graph {
 
               },
               "Iterator over all out edges from 'vertex'. An out edge is a tuple '(vertex, adjacent_vertex)'.",
+              pybind11::keep_alive<0, 1>(),
               pybind11::arg("vertex"));
 
         c.def("out_degree", [](graph_t &g, vertex_t vertex) {
@@ -265,6 +266,7 @@ namespace py_tree_graph {
 
               },
               "Iterator over all in edges from 'vertex'. An in edge is a tuple '(adjacent_vertex, vertex)'.",
+              pybind11::keep_alive<0, 1>(),
               pybind11::arg("vertex"));
 
         c.def("degree", [](graph_t &g, vertex_t vertex) {
@@ -300,6 +302,7 @@ namespace py_tree_graph {
                   return pybind11::make_iterator(it.first, it.second);
               },
               "Iterator over all vertices adjacent to the given vertex.",
+              pybind11::keep_alive<0, 1>(),
               pybind11::arg("vertex"));
 
         add_vertex_list_graph_concept<graph_t, decltype(c)>(c);
@@ -407,7 +410,8 @@ namespace py_tree_graph {
               [](const graph_t &tree) {
                   auto range = hg::leaves_iterator(tree);
                   return py::make_iterator(range.begin(), range.end());
-              }, "Returns an iterator on leaves of the tree.");
+              }, "Returns an iterator on leaves of the tree.",
+              py::keep_alive<0, 1>());
 
         c.def("leaves_to_root_iterator",
               [](const graph_t &tree, bool includeLeaves, bool includeRoot) {
@@ -417,6 +421,7 @@ namespace py_tree_graph {
                                                            (includeRoot) ? hg::root_it::include : hg::root_it::exclude);
                   return py::make_iterator(range.begin(), range.end());
               }, "Returns an iterator on the node indices going from the leaves to the root of the tree.",
+              py::keep_alive<0, 1>(),
               py::arg("include_leaves") = true,
               py::arg("include_root") = true);
 
@@ -428,6 +433,7 @@ namespace py_tree_graph {
                                                        (includeRoot) ? hg::root_it::include : hg::root_it::exclude);
                   return py::make_iterator(range.begin(), range.end());
               }, "Returns an iterator on the node indices going from the root to the leaves of the tree.",
+              py::keep_alive<0, 1>(),
               py::arg("include_leaves") = true,
               py::arg("include_root") = true);
 

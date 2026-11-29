@@ -8,6 +8,8 @@
 # The full license is in the file LICENSE, distributed with this software. #
 ############################################################################
 
+import gc
+import sys
 import unittest
 import pickle
 import numpy as np
@@ -526,6 +528,33 @@ class TestTree(unittest.TestCase):
         self.assertTrue(g.num_edges() == tree.num_edges() - tree.num_leaves())
         self.assertTrue(np.all(g.sources() == tree.sources()[tree.num_leaves():] - tree.num_leaves()))
         self.assertTrue(np.all(g.targets() == tree.targets()[tree.num_leaves():] - tree.num_leaves()))
+
+    def assert_iterator_keeps_owner_alive(self, make_owner, make_iterator):
+        owner = make_owner()
+        expected = list(make_iterator(owner))
+        base = sys.getrefcount(owner)
+        it = make_iterator(owner)
+        self.assertEqual(sys.getrefcount(owner), base + 1)
+        del it
+        self.assertEqual(sys.getrefcount(owner), base)
+
+        it = make_iterator(make_owner())
+        gc.collect()
+        others = [make_owner() for _ in range(10)]
+        self.assertEqual(list(it), expected)
+
+    def test_iterators_keep_tree_alive(self):
+        for make_iterator in (lambda t: t.out_edges(6),
+                              lambda t: t.in_edges(6),
+                              lambda t: t.adjacent_vertices(6),
+                              lambda t: t.vertices(),
+                              lambda t: t.edges(),
+                              lambda t: t.leaves(),
+                              lambda t: t.leaves_to_root_iterator(),
+                              lambda t: t.leaves_to_root_iterator(include_leaves=False, include_root=False),
+                              lambda t: t.root_to_leaves_iterator(),
+                              lambda t: t.root_to_leaves_iterator(include_leaves=False, include_root=False)):
+            self.assert_iterator_keeps_owner_alive(TestTree.get_tree, make_iterator)
 
 
 if __name__ == '__main__':
