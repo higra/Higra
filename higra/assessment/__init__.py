@@ -9,5 +9,6 @@
 ############################################################################
 
 from .hierarchical_cost import *
+from .partition import *
 from .fragmentation_curve import *
 

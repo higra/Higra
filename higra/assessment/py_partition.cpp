@@ -15,35 +15,6 @@ namespace py_partition {
     using namespace hg;
     namespace py = pybind11;
 
-    struct def_assess_partition {
-        template<typename value_type, typename C>
-        static
-        void def(C &c, const char *doc) {
-            c.def("assess_partition",
-                  [](const hg::array_view<const value_type> &vcandidate,
-                     const hg::array_view<const value_type> &vground_truth,
-                     partition_measure measure) {
-                      auto candidate = vcandidate;
-                      auto ground_truth = vground_truth;
-                      switch (measure) {
-                          case partition_measure::DHamming:
-                              return assess_partition(candidate, ground_truth, scorer_partition_DHamming());
-                          case partition_measure::DCovering:
-                              return assess_partition(candidate, ground_truth, scorer_partition_DCovering());
-                          case partition_measure::BCE:
-                              return assess_partition(candidate, ground_truth, scorer_partition_BCE());
-                          default:
-                              throw std::runtime_error(
-                                      "Partition measure is not known, see enumeration PartitionMeasure for legal values.");
-                      }
-                  },
-                  doc,
-                  py::arg("candidate"),
-                  py::arg("ground_truth"),
-                  py::arg("partition_measure"));
-        }
-    };
-
     void py_init_assessment_partition(pybind11::module &m) {
 
         py::enum_<partition_measure>(m, "PartitionMeasure",
@@ -52,10 +23,27 @@ namespace py_partition {
                 .value("DHamming", partition_measure::DHamming)
                 .value("DCovering", partition_measure::DCovering);
 
-        add_type_overloads<def_assess_partition, HG_TEMPLATE_INTEGRAL_TYPES>
-                (m,
-                 "Assess a given candidate partition with a ground-truth segmentation and an evaluation measure "
-                 "(see enumeration PartitionMeasure). The candidate and ground-truth partitions must be given as "
-                 "labelisations with non-negative integer labels; the labels do not need to be contiguous.");
+        m.def("_assess_partition",
+              [](hg::array_view<const index_t> candidate,
+                 hg::array_view<const index_t> ground_truth,
+                 partition_measure measure) {
+                  switch (measure) {
+                      case partition_measure::DHamming:
+                          return assess_partition(candidate, ground_truth, scorer_partition_DHamming());
+                      case partition_measure::DCovering:
+                          return assess_partition(candidate, ground_truth, scorer_partition_DCovering());
+                      case partition_measure::BCE:
+                          return assess_partition(candidate, ground_truth, scorer_partition_BCE());
+                      default:
+                          throw std::runtime_error(
+                                  "Partition measure is not known, see enumeration PartitionMeasure for legal values.");
+                  }
+              },
+              "Assess a given candidate partition with a ground-truth segmentation and an evaluation measure "
+              "(see enumeration PartitionMeasure). The candidate and ground-truth partitions must be given as "
+              "labelisations with non-negative integer labels; the labels do not need to be contiguous.",
+              py::arg("candidate"),
+              py::arg("ground_truth"),
+              py::arg("partition_measure"));
     }
 }

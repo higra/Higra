@@ -10,6 +10,7 @@
 
 import higra as hg
 import numpy as np
+from .partition import _labels_as_int64
 
 @hg.argument_helper(hg.CptHierarchy, ("leaf_graph", hg.CptRegionAdjacencyGraph))
 def make_assesser_fragmentation_optimal_cut(tree,
@@ -35,6 +36,7 @@ def make_assesser_fragmentation_optimal_cut(tree,
     :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
     :return: an object of type :class:`~higra.AssesserFragmentationOptimalCut`
     """
+    ground_truth = _labels_as_int64(ground_truth)
     if vertex_map is None:
         return hg.AssesserFragmentationOptimalCut(tree, ground_truth, measure, max_regions=int(max_regions))
     else:
@@ -94,14 +96,7 @@ def assess_fragmentation_horizontal_cut(tree,
     :return: an object of type :class:`~higra.FragmentationCurve`
     """
 
-    if ground_truth.dtype.kind == 'u' and ground_truth.size > 0 and ground_truth.max() > np.iinfo(np.int64).max:
-        # labels outside of the int64 range: relabel them with consecutive labels, preserving their order
-        _, inverse = np.unique(ground_truth, return_inverse=True)
-        ground_truth = inverse.reshape(ground_truth.shape)
-
-    if ground_truth.dtype != np.int64:
-        ground_truth = ground_truth.astype(np.int64)
-
+    ground_truth = _labels_as_int64(ground_truth)
     if vertex_map is None:
         return hg.cpp._assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, measure,
                                                            max_regions=int(max_regions))
