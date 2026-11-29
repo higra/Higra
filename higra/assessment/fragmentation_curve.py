@@ -66,7 +66,7 @@ def make_assesser_fragmentation_optimal_cut(tree,
         contiguous)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.OptimalCutMeasure`)
     :param max_regions: maximum number of regions in the cuts (must be positive)
-    :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
+    :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph: index of the leaf of `tree` containing each base graph vertex (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
     :return: an object of type :class:`~higra.AssesserFragmentationOptimalCut`
     """
     ground_truth = _labels_as_int64(ground_truth)
@@ -100,7 +100,7 @@ def assess_fragmentation_optimal_cut(tree,
         contiguous)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.OptimalCutMeasure`)
     :param max_regions: maximum number of regions in the cuts (must be positive)
-    :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
+    :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph: index of the leaf of `tree` containing each base graph vertex (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
     :return: an object of type :class:`~higra.FragmentationCurve`
     """
     assesser = make_assesser_fragmentation_optimal_cut(tree, ground_truth, measure, max_regions, vertex_map)
@@ -129,7 +129,7 @@ def assess_fragmentation_horizontal_cut(tree,
         contiguous)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.PartitionMeasure`)
     :param max_regions: maximum number of regions in the cuts
-    :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
+    :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph: index of the leaf of `tree` containing each base graph vertex (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
     :return: an object of type :class:`~higra.FragmentationCurve`
     """
 

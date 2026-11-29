@@ -91,6 +91,20 @@ namespace hg {
     };
 
     namespace fragmentation_curve_internal {
+        /**
+         * Check that every value of the vertex map is a leaf of the tree.
+         *
+         * @param t a tree
+         * @param vertex_map leaf of the tree containing each element
+         */
+        template<typename tree_t>
+        void assert_vertex_map_values(const tree_t &t, const array_view<const index_t> &vertex_map) {
+            const index_t nl = (index_t) num_leaves(t);
+            for (auto v: vertex_map) {
+                hg_assert(v >= 0 && v < nl, "Vertex map values must be leaves of the tree.");
+            }
+        }
+
         struct dynamic_node {
             size_t k; // number of regions
             double score;
@@ -350,7 +364,7 @@ namespace hg {
          * @param ground_truth ground truth labelisation of the base graph vertices
          * @param measure quality measure
          * @param vertex_map super-vertices map: tree leaf of each base graph vertex if the tree is built on a
-         * region adjacency graph, leave empty otherwise
+         * region adjacency graph (values in [0, num_leaves(tree))), leave empty otherwise
          * @param max_regions maximum number of regions in the considered cuts (must be positive).
          */
         template<typename tree_t, typename T>
@@ -386,6 +400,7 @@ namespace hg {
                 hg_assert_leaf_weights(m_tree, ground_truth);
             } else { // tree on rag
                 hg_assert(vertex_map.size() == ground_truth.size(), "Vertex map and ground truth sizes do not match.");
+                fragmentation_curve_internal::assert_vertex_map_values(m_tree, vertex_map);
             }
             for (auto i: leaves_to_root_iterator(m_tree, leaves_it::exclude)) {
                 hg_assert(num_children(i, m_tree) == 2, "Only binary trees are supported.");
@@ -600,7 +615,7 @@ namespace hg {
      * @param ground_truth ground truth labelisation of the base graph vertices
      * @param partition_scorer partition scorer
      * @param vertex_map super-vertices map: tree leaf of each base graph vertex if the tree is built on a
-     * region adjacency graph, leave empty otherwise
+     * region adjacency graph (values in [0, num_leaves(tree))), leave empty otherwise
      * @param max_regions maximum number of regions in the considered cuts
      * @return a fragmentation_curve
      */
@@ -632,6 +647,7 @@ namespace hg {
             hg_assert_leaf_weights(tree, ground_truth);
         } else { // tree on rag
             hg_assert(vertex_map.size() == ground_truth.size(), "Vertex map and ground truth sizes do not match.");
+            fragmentation_curve_internal::assert_vertex_map_values(tree, vertex_map);
         }
         // leaf of the tree containing the element i of the ground truth
         auto leaf_of = [&vertex_map, use_vertex_map](index_t i) {

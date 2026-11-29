@@ -94,6 +94,10 @@ Unreleased
   maximum number of regions explored by the assesser (the smallest of ``max_regions`` and the number of leaves of the
   tree): it read invalid memory and could crash. It now raises ``RuntimeError``.
 
+- Fix :func:`~higra.assess_fragmentation_horizontal_cut`, :func:`~higra.assess_fragmentation_optimal_cut` and
+  :func:`~higra.make_assesser_fragmentation_optimal_cut` with an explicit ``vertex_map`` containing a value that is
+  not a leaf index of the tree: the scores were wrong, or memory was corrupted. They now raise ``RuntimeError``.
+
 - The label arguments of :func:`~higra.assess_partition`, :func:`~higra.assess_fragmentation_horizontal_cut`,
   :func:`~higra.assess_fragmentation_optimal_cut` and :func:`~higra.make_assesser_fragmentation_optimal_cut` are
   converted to ``int64``. Any integer dtype is accepted as before, including ``uint64`` labels larger than the

@@ -1143,6 +1143,38 @@ namespace test_fragmentation_curve {
         check(optimal_cut_measure::DCovering, {3, 10.0 / 3, 11.0 / 3, 11.0 / 3}, 3);
     }
 
+    TEST_CASE("fragmentation curves, vertex map values", "[fragmentation_curve]") {
+        using Catch::Matchers::ContainsSubstring;
+        const char *message = "Vertex map values must be leaves of the tree.";
+        // leaves 0, 1, 2, 3; nodes 4 = {0, 1}, 5 = {2, 3}, root 6
+        tree t(array_1d<index_t>{4, 4, 5, 5, 6, 6, 6});
+        array_1d<double> altitudes{0, 0, 0, 0, 1, 1, 2};
+        array_1d<int> ground_truth{0, 0, 1, 1, 1};
+        array_1d<index_t> vertex_map{0, 0, 1, 3, 3};
+
+        // valid vertex map
+        assesser_fragmentation_optimal_cut(t, ground_truth, optimal_cut_measure::BCE, vertex_map);
+        assess_fragmentation_horizontal_cut(t, altitudes, ground_truth, scorer_partition_BCE(), vertex_map);
+
+        for (index_t value: {(index_t) 4, (index_t) 7, (index_t) 1000, (index_t) -1}) {
+            for (index_t position: {(index_t) 0, (index_t) 4}) {
+                array_1d<index_t> invalid = vertex_map;
+                invalid(position) = value;
+                for (auto measure: {optimal_cut_measure::BCE, optimal_cut_measure::DHamming,
+                                    optimal_cut_measure::DCovering}) {
+                    REQUIRE_THROWS_WITH(assesser_fragmentation_optimal_cut(t, ground_truth, measure, invalid),
+                                        ContainsSubstring(message));
+                }
+                REQUIRE_THROWS_WITH(assess_fragmentation_horizontal_cut(t, altitudes, ground_truth,
+                                                                        scorer_partition_BCE(), invalid),
+                                    ContainsSubstring(message));
+                REQUIRE_THROWS_WITH(assess_fragmentation_horizontal_cut(t, altitudes, ground_truth,
+                                                                        scorer_partition_DHamming(), invalid, 0),
+                                    ContainsSubstring(message));
+            }
+        }
+    }
+
     TEST_CASE("fragmentation curve optimal cut, one label per leaf", "[fragmentation_curve]") {
         const index_t depth = 16;
         const index_t nl = (index_t) 1 << depth;

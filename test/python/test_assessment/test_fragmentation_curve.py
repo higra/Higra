@@ -387,6 +387,32 @@ class TestFragmentationCurve(unittest.TestCase):
             # optimal cut: leaves 0 and 1, and node 5
             self.assertTrue(np.all(assesser.optimal_partition() == (0, 1, 5, 5)))
 
+    def test_fragmentation_curves_vertex_map_values(self):
+        g = hg.get_4_adjacency_graph((2, 4))
+        rag = hg.make_region_adjacency_graph_from_labelisation(g, np.asarray((0, 0, 1, 1, 2, 2, 3, 3)))
+        tree, altitudes = hg.bpt_canonical(rag, np.arange(rag.num_edges(), dtype=np.float64) + 1)
+        ground_truth = np.asarray((0, 0, 0, 1, 1, 1, 1, 2), dtype=np.int64)
+        vertex_map = np.asarray(hg.CptRegionAdjacencyGraph.get_vertex_map(rag), dtype=np.int64)
+
+        # explicit valid vertex map: same results as the vertex map deduced from the rag
+        ref = hg.assess_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE)
+        res = hg.assess_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE, vertex_map=vertex_map)
+        self.assertTrue(np.all(res.scores() == ref.scores()))
+        ref = hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, hg.PartitionMeasure.BCE)
+        res = hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, hg.PartitionMeasure.BCE,
+                                                     vertex_map=vertex_map)
+        self.assertTrue(np.all(res.scores() == ref.scores()))
+
+        for value in (4, 7, 1000, -1):
+            invalid = vertex_map.copy()
+            invalid[7] = value
+            with self.assertRaisesRegex(RuntimeError, "Vertex map values must be leaves of the tree"):
+                hg.make_assesser_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE,
+                                                           vertex_map=invalid)
+            with self.assertRaisesRegex(RuntimeError, "Vertex map values must be leaves of the tree"):
+                hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, hg.PartitionMeasure.BCE,
+                                                       vertex_map=invalid)
+
     def test_fragmentation_curves_empty_inputs(self):
         tree = hg.Tree(np.empty(0, dtype=np.int64))
         altitudes = np.empty(0, dtype=np.float64)
