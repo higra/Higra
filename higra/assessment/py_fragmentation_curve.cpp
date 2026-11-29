@@ -130,7 +130,7 @@ namespace py_fragmentation_curve {
               "global optimal cut it returned (it will contain get_optimal_number_of_regions regions).",
               py::arg("num_regions") = 0);
 
-        add_type_overloads<def_assesse_horizontal_cut<hg::tree>, HG_TEMPLATE_NUMERIC_TYPES>
+        add_type_overloads<def_assesse_horizontal_cut<hg::tree>, int64_t, uint64_t, double>
                 (m,
                  "Compute the fragmentation curve of the horizontal cuts in a hierarchy w.r.t. a given measure.");
     }

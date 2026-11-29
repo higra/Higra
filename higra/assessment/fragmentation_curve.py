@@ -12,6 +12,29 @@ import higra as hg
 import numpy as np
 from .partition import _labels_as_int64
 
+
+def _altitudes_for_binding(altitudes):
+    """
+    Convert node altitudes to one of the types accepted by the horizontal cut binding (int64, uint64 or float64).
+
+    Signed integers and booleans are converted to int64, unsigned integers to uint64, and floating-point values to
+    float64. These conversions do not change any value, except for floating-point types wider than float64, which
+    are rounded. Other types are returned unchanged.
+
+    :param altitudes: array-like of node altitudes
+    :return: a numpy array
+    """
+    altitudes = np.asarray(altitudes)
+    kind = altitudes.dtype.kind
+    if kind in 'ib':
+        return hg.cast_to_dtype(altitudes, np.int64)
+    if kind == 'u':
+        return hg.cast_to_dtype(altitudes, np.uint64)
+    if kind == 'f':
+        return hg.cast_to_dtype(altitudes, np.float64)
+    return altitudes
+
+
 @hg.argument_helper(hg.CptHierarchy, ("leaf_graph", hg.CptRegionAdjacencyGraph))
 def make_assesser_fragmentation_optimal_cut(tree,
                                             ground_truth,
@@ -96,6 +119,7 @@ def assess_fragmentation_horizontal_cut(tree,
     :return: an object of type :class:`~higra.FragmentationCurve`
     """
 
+    altitudes = _altitudes_for_binding(altitudes)
     ground_truth = _labels_as_int64(ground_truth)
     if vertex_map is None:
         return hg.cpp._assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, measure,
