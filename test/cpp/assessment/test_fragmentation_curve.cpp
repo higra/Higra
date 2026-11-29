@@ -11,7 +11,12 @@
 #include "higra/assessment/fragmentation_curve.hpp"
 #include "higra/assessment/partition.hpp"
 #include "higra/image/graph_image.hpp"
+#include "higra/hierarchy/hierarchy_core.hpp"
+#include "higra/hierarchy/watershed_hierarchy.hpp"
+#include "higra/hierarchy/component_tree.hpp"
+#include "higra/algo/rag.hpp"
 #include "../test_utils.hpp"
+#include <cstring>
 
 namespace test_fragmentation_curve {
 
@@ -437,5 +442,290 @@ namespace test_fragmentation_curve {
         array_1d<int> ground_truth = array_1d<int>::from_shape({0});
         REQUIRE_THROWS(assesser_fragmentation_optimal_cut(t, ground_truth, optimal_cut_measure::BCE));
         REQUIRE_THROWS(assess_fragmentation_horizontal_cut(t, altitudes, ground_truth, scorer_partition_BCE()));
+    }
+
+    namespace {
+        // Horizontal-cut fragmentation curve computed with the dense node x label matrix of the card intersections
+        // of the tree nodes with the ground-truth regions, each cut being scored on its rows.
+        template<typename tree_t, typename T1, typename T2, typename scorer_t>
+        auto reference_horizontal_cut(const tree_t &tree,
+                                      const array_1d<T1> &altitudes,
+                                      const array_1d<T2> &ground_truth,
+                                      const scorer_t &scorer,
+                                      const array_1d<index_t> &vertex_map,
+                                      size_t max_regions) {
+            max_regions = (std::min)(max_regions, static_cast<size_t>(num_leaves(tree)));
+            const auto compact = partition_internal::compact_labels<T2>(ground_truth);
+            const auto &labels = compact.first;
+            const size_t k = (size_t) compact.second;
+            array_2d<index_t> card_leaves({num_leaves(tree), k}, 0);
+            for (index_t i = 0; i < (index_t) ground_truth.size(); i++) {
+                card_leaves(vertex_map.size() > 1 ? vertex_map(i) : i, labels(i))++;
+            }
+            array_2d<double> card = hg::cast<double>(accumulate_sequential(tree, card_leaves, accumulator_sum()));
+
+            auto explorer = make_horizontal_cut_explorer(tree, altitudes);
+            auto &cuts = explorer.num_regions_cuts();
+            index_t num_cuts = std::upper_bound(cuts.begin(), cuts.end(), (index_t) max_regions) - cuts.begin();
+            array_1d<double> scores = hg::empty<double>({(size_t) num_cuts});
+            array_1d<double> num_regions = hg::empty<double>({(size_t) num_cuts});
+            for (index_t c = 0; c < num_cuts; c++) {
+                auto hc = explorer.horizontal_cut_from_index(c);
+                auto cut = array_2d<double>::from_shape({hc.nodes.size(), k});
+                for (index_t r = 0; r < (index_t) hc.nodes.size(); r++) {
+                    for (index_t j = 0; j < (index_t) k; j++) {
+                        cut(r, j) = card(hc.nodes(r), j);
+                    }
+                }
+                scores(c) = scorer.score(cut);
+                num_regions(c) = (double) cuts[c];
+            }
+            size_t num_regions_ground_truth = 0;
+            for (index_t j = 0; j < (index_t) k; j++) {
+                num_regions_ground_truth += card(root(tree), j) != 0;
+            }
+            return fragmentation_curve<>(std::move(num_regions), std::move(scores), num_regions_ground_truth);
+        }
+
+        bool bit_equal(const array_1d<double> &a, const array_1d<double> &b) {
+            if (a.size() != b.size()) {
+                return false;
+            }
+            for (index_t i = 0; i < (index_t) a.size(); i++) {
+                uint64_t x, y;
+                std::memcpy(&x, &a(i), sizeof(double));
+                std::memcpy(&y, &b(i), sizeof(double));
+                if (x != y) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        // a scorer without row terms, evaluated on dense matrices
+        template<typename scorer_t>
+        struct dense_only_scorer {
+            template<typename T>
+            auto score(const array_2d<T> &card_intersection) const {
+                return scorer_t::template score<T>(card_intersection);
+            }
+        };
+
+        static_assert(!partition_internal::has_row_term<dense_only_scorer<scorer_partition_BCE>>, "");
+
+        struct test_tree {
+            std::string name;
+            tree t;
+            array_1d<double> altitudes;
+            array_1d<index_t> vertex_map; // {} if the tree leaves are the base vertices
+            index_t num_elements;
+        };
+
+        // node heights: increasing along the branches, generally not sorted by index
+        array_1d<double> heights(const tree &t) {
+            t.compute_children();
+            array_1d<double> h({num_vertices(t)}, 0);
+            for (auto i: leaves_to_root_iterator(t, leaves_it::exclude)) {
+                for (auto c: children_iterator(i, t)) {
+                    h(i) = (std::max)(h(i), h(c) + 1);
+                }
+            }
+            return h;
+        }
+
+        std::vector<test_tree> make_test_trees() {
+            hg_test::random_seed(12);
+            std::vector<test_tree> trees;
+            const index_t height = 10;
+            const index_t width = 11;
+            const index_t n = height * width;
+            auto g = get_4_adjacency_graph({height, width});
+
+            array_1d<double> edge_weights = hg_test::random_uniform<double>({num_edges(g)});
+            auto bpt = bpt_canonical(g, edge_weights);
+            bpt.tree.compute_children();
+            trees.push_back({"bpt", bpt.tree, bpt.altitudes, {}, n});
+            auto unsorted = heights(bpt.tree);
+            bool sorted = true;
+            for (index_t i = 1; i < (index_t) unsorted.size(); i++) {
+                sorted = sorted && unsorted(i - 1) <= unsorted(i);
+            }
+            REQUIRE(!sorted);
+            trees.push_back({"bpt unsorted altitudes", bpt.tree, unsorted, {}, n});
+
+            array_1d<double> quantized_weights = hg_test::random_randint<double>({num_edges(g)}, 0, 4);
+            auto ws = watershed_hierarchy_by_area(g, quantized_weights);
+            trees.push_back({"watershed by area", ws.tree, hg::cast<double>(ws.altitudes), {}, n});
+
+            array_1d<int> levels = hg_test::random_randint<int>({(size_t) n}, 0, 16);
+            auto mt = component_tree_max_tree(g, levels);
+            array_1d<double> mt_altitudes({num_vertices(mt.tree)}, 0);
+            for (index_t i = num_leaves(mt.tree); i < (index_t) num_vertices(mt.tree); i++) {
+                mt_altitudes(i) = 16 - mt.altitudes(i);
+            }
+            trees.push_back({"max-tree", mt.tree, mt_altitudes, {}, n});
+
+            // tree on a rag of 3 x 3 blocks
+            auto blocks = array_1d<index_t>::from_shape({(size_t) n});
+            for (index_t i = 0; i < n; i++) {
+                blocks(i) = (i / width / 3) * 4 + (i % width) / 3;
+            }
+            auto rag = make_region_adjacency_graph_from_labelisation(g, blocks);
+            array_1d<double> rag_weights = hg_test::random_uniform<double>({num_edges(rag.rag)});
+            auto rag_bpt = bpt_canonical(rag.rag, rag_weights);
+            trees.push_back({"rag bpt", rag_bpt.tree, rag_bpt.altitudes, rag.vertex_map, n});
+            auto rag_ws = watershed_hierarchy_by_area(rag.rag, hg_test::random_randint<double>({num_edges(rag.rag)}, 0, 3));
+            trees.push_back({"rag watershed", rag_ws.tree, hg::cast<double>(rag_ws.altitudes), rag.vertex_map, n});
+            // the region of the first base vertex is mapped to another region: leaf without base vertex
+            array_1d<index_t> unmapped = rag.vertex_map;
+            const index_t empty_region = unmapped(0);
+            const index_t other_region = unmapped(n - 1);
+            for (auto &v: unmapped) {
+                if (v == empty_region) {
+                    v = other_region;
+                }
+            }
+            trees.push_back({"rag bpt unmapped region", rag_bpt.tree, rag_bpt.altitudes, unmapped, n});
+
+            // flat root with 60 children: single leaves, single-child nodes and small binary subtrees
+            {
+                std::vector<index_t> parents;
+                std::vector<index_t> group_of_leaf;
+                const index_t num_groups = 60;
+                for (index_t gi = 0; gi < num_groups; gi++) {
+                    for (index_t j = 0; j < 1 + gi % 3; j++) {
+                        group_of_leaf.push_back(gi);
+                    }
+                }
+                const index_t nl = (index_t) group_of_leaf.size();
+                // one internal node per group with at least two leaves, and for groups with one leaf in
+                // 2 cases out of 3, a single-child node
+                std::vector<index_t> group_node(num_groups, invalid_index);
+                index_t next = nl;
+                std::vector<double> alts(nl, 0);
+                for (index_t gi = 0; gi < num_groups; gi++) {
+                    if (gi % 3 != 0 || gi % 2 == 0) {
+                        group_node[gi] = next++;
+                        alts.push_back(1);
+                    }
+                }
+                const index_t root_node = next++;
+                alts.push_back(2);
+                parents.resize(next);
+                for (index_t i = 0; i < nl; i++) {
+                    auto gn = group_node[group_of_leaf[i]];
+                    parents[i] = (gn == invalid_index) ? root_node : gn;
+                }
+                for (index_t gi = 0; gi < num_groups; gi++) {
+                    if (group_node[gi] != invalid_index) {
+                        parents[group_node[gi]] = root_node;
+                    }
+                }
+                parents[root_node] = root_node;
+                auto parent_array = array_1d<index_t>::from_shape({parents.size()});
+                std::copy(parents.begin(), parents.end(), parent_array.begin());
+                auto alt_array = array_1d<double>::from_shape({alts.size()});
+                std::copy(alts.begin(), alts.end(), alt_array.begin());
+                tree flat(parent_array);
+                flat.compute_children();
+                REQUIRE(num_children(root(flat), flat) >= 50);
+                trees.push_back({"flat root", flat, alt_array, {}, nl});
+            }
+            return trees;
+        }
+
+        std::vector<array_1d<int64_t>> make_test_labels(index_t n) {
+            std::vector<array_1d<int64_t>> result;
+            result.push_back(array_1d<int64_t>({(size_t) n}, 0)); // k = 1
+            result.push_back(hg_test::random_randint<int64_t>({(size_t) n}, 0, 3));
+            // sparse labels below n / 2
+            array_1d<int64_t> half = hg_test::random_randint<int64_t>({(size_t) n}, 0, n / 2);
+            for (auto &v: half) {
+                v = v * 1000 + 7;
+            }
+            result.push_back(half);
+            result.push_back(hg::cast<int64_t>(hg_test::random_permutation(n))); // k = n
+            return result;
+        }
+    }
+
+    TEST_CASE("fragmentation curve horizontal cut, comparison with the dense algorithm", "[fragmentation_curve]") {
+        auto trees = make_test_trees();
+        for (const auto &tt: trees) {
+            for (const auto &labels: make_test_labels(tt.num_elements)) {
+                for (size_t max_regions: {0, 1, 2, 5, 200}) {
+                    INFO(tt.name << ", max_regions " << max_regions);
+                    auto check = [&](const auto &scorer) {
+                        auto ref = reference_horizontal_cut(tt.t, tt.altitudes, labels, scorer, tt.vertex_map,
+                                                            max_regions);
+                        auto res = assess_fragmentation_horizontal_cut(tt.t, tt.altitudes, labels, scorer,
+                                                                       tt.vertex_map, max_regions);
+                        REQUIRE(res.num_regions() == ref.num_regions());
+                        REQUIRE(bit_equal(res.scores(), ref.scores()));
+                        REQUIRE(res.num_regions_ground_truth() == ref.num_regions_ground_truth());
+                        return res;
+                    };
+                    auto check_custom = [&](const auto &scorer) {
+                        using scorer_t = std::decay_t<decltype(scorer)>;
+                        auto res = check(scorer);
+                        auto res_custom = check(dense_only_scorer<scorer_t>());
+                        REQUIRE(bit_equal(res.scores(), res_custom.scores()));
+                    };
+                    check_custom(scorer_partition_BCE());
+                    check_custom(scorer_partition_DHamming());
+                    check_custom(scorer_partition_DCovering());
+                }
+            }
+        }
+    }
+
+    TEST_CASE("fragmentation curve horizontal cut, one label per leaf", "[fragmentation_curve]") {
+        // perfect binary tree with 2^16 leaves, altitude = depth of the subtree
+        const index_t depth = 16;
+        const index_t nl = (index_t) 1 << depth;
+        const index_t num_nodes = 2 * nl - 1;
+        auto parents = array_1d<index_t>::from_shape({(size_t) num_nodes});
+        auto altitudes = array_1d<int>::from_shape({(size_t) num_nodes});
+        index_t level_start = 0;
+        for (index_t level = 0, level_size = nl; level < depth; level++, level_size /= 2) {
+            for (index_t j = 0; j < level_size; j++) {
+                parents(level_start + j) = level_start + level_size + j / 2;
+                altitudes(level_start + j) = (int) level;
+            }
+            level_start += level_size;
+        }
+        parents(num_nodes - 1) = num_nodes - 1;
+        altitudes(num_nodes - 1) = (int) depth;
+        tree t(parents);
+        array_1d<int64_t> labels = hg::arange<int64_t>(nl);
+
+        array_1d<double> ref_num_regions{1, 2, 4, 8, 16, 32, 64, 128};
+        auto check = [&](const auto &scorer, bool exact) {
+            auto res = assess_fragmentation_horizontal_cut(t, altitudes, labels, scorer);
+            REQUIRE(res.num_regions_ground_truth() == (size_t) nl);
+            REQUIRE(res.num_regions() == ref_num_regions);
+            auto expected = hg_test::divided(ref_num_regions, (double) nl);
+            if (exact) {
+                REQUIRE(res.scores() == expected);
+            } else {
+                REQUIRE(hg::allclose(res.scores(), expected, 1e-12));
+            }
+        };
+        check(scorer_partition_DHamming(), true);
+        check(scorer_partition_BCE(), false);
+        check(scorer_partition_DCovering(), false);
+    }
+
+    TEST_CASE("fragmentation curve horizontal cut, invalid inputs", "[fragmentation_curve]") {
+        hg::tree tree_rag{array_1d<index_t>{9, 9, 9, 10, 10, 13, 12, 11, 11, 14, 13, 12, 15, 14, 15, 15}};
+        array_1d<int> altitudes_rag{0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 3, 1, 2, 3};
+        array_1d<int> ground_truth{0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2};
+        array_1d<index_t> vertex_map{0, 1, 2, 3, 4, 5, 6, 6, 6, 7};
+        // vertex map size does not match the ground truth size
+        REQUIRE_THROWS(assess_fragmentation_horizontal_cut(tree_rag, altitudes_rag, ground_truth,
+                                                           scorer_partition_BCE(), vertex_map));
+        // without vertex map, the ground truth must have one label per leaf
+        REQUIRE_THROWS(assess_fragmentation_horizontal_cut(tree_rag, altitudes_rag, ground_truth,
+                                                           scorer_partition_BCE()));
     }
 }

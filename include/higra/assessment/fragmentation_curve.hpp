@@ -98,34 +98,81 @@ namespace hg {
             size_t back_track_k_right; // number of regions coming from right/second  child
         };
 
-        template<typename value_t=index_t, typename tree_t, typename T>
-        auto compute_card_intersection_tree_ground_truth(
-                const tree_t &tree,
-                array_view<const T> ground_truth,
-                array_view<const index_t> vertex_map = {}) {
-            hg_assert_1d_array(ground_truth);
-            hg_assert(ground_truth.size() > 0, "The ground truth must not be empty.");
+        using partition_internal::label_count;
 
-            const auto compact_ground_truth = partition_internal::compact_labels(ground_truth);
-            const auto &labels = compact_ground_truth.first;
-            array_2d<index_t> card_intersection_leaves({num_leaves(tree), (size_t) compact_ground_truth.second}, 0);
-            if (vertex_map.size() <= 1) { // no rag
-                hg_assert_leaf_weights(tree, ground_truth);
-                for (auto i: leaves_iterator(tree)) {
-                    card_intersection_leaves(i, labels(i))++;
-                }
-            } else { // tree on rag
-                hg_assert(vertex_map.size() == ground_truth.size(), "Vertex map and ground truth sizes do not match.");
-                for (index_t i = 0; i < (index_t) vertex_map.size(); i++) {
-                    card_intersection_leaves(vertex_map(i), labels(i))++;
-                }
+        /**
+         * Sparse row of the card intersection matrix of a tree node: [b, e) points either into storage or into
+         * a shared buffer that outlives the row.
+         */
+        struct sparse_row {
+            const label_count *b = nullptr;
+            const label_count *e = nullptr;
+            std::vector<label_count> storage;
+
+            void set_storage(std::vector<label_count> &&s) {
+                storage = std::move(s);
+                b = storage.data();
+                e = b + storage.size();
             }
 
-            array_2d<value_t> card_intersection = hg::cast<value_t>(
-                    accumulate_sequential(tree, card_intersection_leaves, accumulator_sum()));
-            return card_intersection;
+            void release() {
+                std::vector<label_count>().swap(storage);
+                b = e = nullptr;
+            }
         };
 
+        /**
+         * Sum of two sparse rows sorted by label.
+         */
+        inline std::vector<label_count> merge_two_rows(const sparse_row &r1, const sparse_row &r2) {
+            std::vector<label_count> res;
+            res.reserve((r1.e - r1.b) + (r2.e - r2.b));
+            const label_count *p1 = r1.b;
+            const label_count *p2 = r2.b;
+            while (p1 != r1.e && p2 != r2.e) {
+                if (p1->label < p2->label) {
+                    res.push_back(*p1++);
+                } else if (p2->label < p1->label) {
+                    res.push_back(*p2++);
+                } else {
+                    res.push_back({p1->label, p1->count + p2->count});
+                    ++p1;
+                    ++p2;
+                }
+            }
+            res.insert(res.end(), p1, r1.e);
+            res.insert(res.end(), p2, r2.e);
+            return res;
+        }
+
+        /**
+         * Sum of the sparse rows of the children of a node, using a dense accumulator (all zeros on entry and
+         * on exit) indexed by label and the list of labels found in the rows, sorted at the end. The cost does
+         * not depend on the number of children, unlike repeated two-way merges.
+         */
+        template<typename tree_t>
+        std::vector<label_count> merge_children_rows(index_t node,
+                                                     const tree_t &tree,
+                                                     const std::vector<sparse_row> &rows,
+                                                     std::vector<index_t> &accumulator) {
+            std::vector<index_t> touched;
+            for (auto c: children_iterator(node, tree)) {
+                for (const label_count *p = rows[c].b; p != rows[c].e; ++p) {
+                    if (accumulator[p->label] == 0) {
+                        touched.push_back(p->label);
+                    }
+                    accumulator[p->label] += p->count;
+                }
+            }
+            std::sort(touched.begin(), touched.end());
+            std::vector<label_count> res;
+            res.reserve(touched.size());
+            for (auto l: touched) {
+                res.push_back({l, accumulator[l]});
+                accumulator[l] = 0;
+            }
+            return res;
+        }
     }
 
     /**
@@ -436,13 +483,31 @@ namespace hg {
             const scorer_t &partition_scorer,
             array_view<const index_t> vertex_map = {},
             size_t max_regions = 200) {
+        using fragmentation_curve_internal::label_count;
+        using fragmentation_curve_internal::sparse_row;
+        constexpr bool built_in_scorer = partition_internal::has_row_term<scorer_t>;
+
         hg_assert_node_weights(tree, altitudes);
         hg_assert_integral_value_type(ground_truth);
         hg_assert_1d_array(ground_truth);
         max_regions = (std::min)(max_regions, static_cast<size_t>(num_leaves(tree)));
+        hg_assert(ground_truth.size() > 0, "The ground truth must not be empty.");
 
-        auto card_intersection = fragmentation_curve_internal::compute_card_intersection_tree_ground_truth<double>(
-                tree, ground_truth, vertex_map);
+        const auto compact_ground_truth = partition_internal::compact_labels(ground_truth);
+        const auto &labels = compact_ground_truth.first;
+        const index_t num_gt_regions = compact_ground_truth.second;
+        const index_t num_elements = (index_t) ground_truth.size();
+
+        const bool use_vertex_map = vertex_map.size() > 1;
+        if (!use_vertex_map) { // no rag
+            hg_assert_leaf_weights(tree, ground_truth);
+        } else { // tree on rag
+            hg_assert(vertex_map.size() == ground_truth.size(), "Vertex map and ground truth sizes do not match.");
+        }
+        // leaf of the tree containing the element i of the ground truth
+        auto leaf_of = [&vertex_map, use_vertex_map](index_t i) {
+            return use_vertex_map ? vertex_map(i) : i;
+        };
 
         auto hc_explorer = make_horizontal_cut_explorer(tree, altitudes);
         auto &num_regions_cuts = hc_explorer.num_regions_cuts();
@@ -454,24 +519,195 @@ namespace hg {
         array_1d<index_t> num_regions = hg::empty<index_t>({num_cuts});
         std::copy(num_regions_cuts.begin(), num_regions_cuts.begin() + num_cuts, num_regions.begin());
 
-        // rows of card_intersection corresponding to the nodes of a cut
-        const size_t num_gt_regions = card_intersection.shape()[1];
+        const size_t num_regions_ground_truth = (size_t) num_gt_regions;
+        if (num_cuts == 0) {
+            return hg::fragmentation_curve<>{hg::cast<double>(num_regions),
+                                             std::move(scores),
+                                             num_regions_ground_truth};
+        }
+
+        // The rows of the card intersection matrix are computed only for the nodes of the cuts ("marked" nodes)
+        // and their descendants that contain a marked node. Each leaf belongs to the region of its deepest marked
+        // ancestor (its "owner"): the owners partition the leaves, and every marked node is the union of the
+        // owners it contains.
+        const index_t num_nodes = (index_t) num_vertices(tree);
+        constexpr index_t not_marked = invalid_index;
+        // slot of each marked node, in increasing node order, invalid_index for the other nodes
+        std::vector<index_t> marked_slot((size_t) num_nodes, not_marked);
+        for (index_t c = 0; c < num_cuts; c++) {
+            for (auto n: hc_explorer.horizontal_cut_from_index(c).nodes) {
+                marked_slot[n] = 0;
+            }
+        }
+        index_t num_marked = 0;
+        for (auto &s: marked_slot) {
+            if (s != not_marked) {
+                s = num_marked++;
+            }
+        }
+
+        // owner of each node: deepest marked ancestor (the root belongs to the first cut)
+        std::vector<index_t> owner((size_t) num_nodes);
+        for (index_t i = num_nodes - 1; i >= 0; i--) {
+            owner[i] = (marked_slot[i] != not_marked) ? i : owner[parent(i, tree)];
+        }
+
+        // node states: 1 = owner of at least one leaf, 2 = ancestor or self of an owner
+        constexpr char is_owner = 1;
+        constexpr char in_top = 2;
+        std::vector<char> state((size_t) num_nodes, 0);
+        for (index_t i = 0; i < (index_t) num_leaves(tree); i++) {
+            state[owner[i]] = is_owner | in_top;
+        }
+        for (index_t i = 0; i < num_nodes - 1; i++) {
+            if (state[i] & in_top) {
+                const index_t p = parent(i, tree);
+                hg_assert(!(state[p] & is_owner), "Horizontal cuts must be partitions of the leaves.");
+                state[p] |= in_top;
+            }
+        }
+
+        // ground truth areas, indexed by compact label
+        std::vector<index_t> label_counts((size_t) num_gt_regions + 1, 0);
+        for (auto l: labels) {
+            label_counts[l + 1]++;
+        }
+        std::vector<double> gt_areas((size_t) num_gt_regions);
+        for (index_t l = 0; l < num_gt_regions; l++) {
+            gt_areas[l] = (double) label_counts[l + 1];
+        }
+
+        // base rows (rows of the owners): counting sort of the pairs (owner slot, label) by label, then
+        // stable by owner slot, and run-length encoding
+        std::vector<label_count> base_entries;
+        std::vector<index_t> base_offsets((size_t) num_marked + 1, 0);
+        {
+            for (index_t l = 0; l < num_gt_regions; l++) {
+                label_counts[l + 1] += label_counts[l];
+            }
+            std::vector<index_t> elements_by_label((size_t) num_elements);
+            for (index_t i = 0; i < num_elements; i++) {
+                elements_by_label[label_counts[labels(i)]++] = i;
+            }
+
+            std::vector<index_t> slot_counts((size_t) num_marked + 1, 0);
+            for (index_t i = 0; i < num_elements; i++) {
+                slot_counts[marked_slot[owner[leaf_of(i)]] + 1]++;
+            }
+            for (index_t s = 0; s < num_marked; s++) {
+                slot_counts[s + 1] += slot_counts[s];
+            }
+            std::vector<index_t> sorted_labels((size_t) num_elements);
+            for (auto i: elements_by_label) {
+                sorted_labels[slot_counts[marked_slot[owner[leaf_of(i)]]]++] = labels(i);
+            }
+            std::vector<index_t>().swap(elements_by_label);
+
+            // slot_counts[s] is now the end of the elements of slot s
+            index_t start = 0;
+            for (index_t s = 0; s < num_marked; s++) {
+                const index_t end = slot_counts[s];
+                for (index_t j = start; j < end;) {
+                    const index_t l = sorted_labels[j];
+                    index_t j2 = j + 1;
+                    while (j2 < end && sorted_labels[j2] == l) {
+                        j2++;
+                    }
+                    base_entries.push_back({l, j2 - j});
+                    j = j2;
+                }
+                base_offsets[s + 1] = (index_t) base_entries.size();
+                start = end;
+            }
+        }
+
+        // rows of the nodes in the top set, by increasing index; terms (built-in scorers) or dense rows
+        // (other scorers) of the marked nodes
+        std::vector<double> marked_areas((size_t) num_marked);
+        std::vector<double> marked_terms;
+        array_2d<double> marked_rows;
+        if constexpr (built_in_scorer) {
+            marked_terms.resize((size_t) num_marked);
+        } else {
+            marked_rows = array_2d<double>({(size_t) num_marked, (size_t) num_gt_regions}, 0);
+        }
+
+        tree.compute_children();
+        std::vector<sparse_row> rows((size_t) num_nodes);
+        std::vector<index_t> accumulator;
+        for (index_t i = 0; i < num_nodes; i++) {
+            if (!(state[i] & in_top)) {
+                continue;
+            }
+            auto &row = rows[i];
+            if (state[i] & is_owner) {
+                const index_t s = marked_slot[i];
+                row.b = base_entries.data() + base_offsets[s];
+                row.e = base_entries.data() + base_offsets[s + 1];
+            } else {
+                for (auto c: children_iterator(i, tree)) {
+                    hg_assert(state[c] & in_top, "Horizontal cuts must be partitions of the leaves.");
+                }
+                const auto nc = num_children(i, tree);
+                if (nc == 1) {
+                    auto &child_row = rows[child(0, i, tree)];
+                    row.b = child_row.b;
+                    row.e = child_row.e;
+                    row.storage = std::move(child_row.storage); // the buffer does not move
+                } else if (nc == 2) {
+                    row.set_storage(fragmentation_curve_internal::merge_two_rows(rows[child(0, i, tree)],
+                                                                                 rows[child(1, i, tree)]));
+                } else {
+                    accumulator.resize((size_t) num_gt_regions, 0);
+                    row.set_storage(fragmentation_curve_internal::merge_children_rows(i, tree, rows, accumulator));
+                }
+                for (auto c: children_iterator(i, tree)) {
+                    rows[c].release();
+                }
+            }
+
+            const index_t s = marked_slot[i];
+            if (s != not_marked) {
+                index_t area = 0;
+                for (const label_count *p = row.b; p != row.e; ++p) {
+                    area += p->count;
+                }
+                marked_areas[s] = (double) area;
+                if constexpr (built_in_scorer) {
+                    marked_terms[s] = partition_internal::row_term<std::decay_t<scorer_t>>::term(
+                            row.b, row.e, marked_areas[s], gt_areas.data());
+                } else {
+                    double *dst = marked_rows.data() + s * num_gt_regions;
+                    for (const label_count *p = row.b; p != row.e; ++p) {
+                        dst[p->label] = (double) p->count;
+                    }
+                }
+            }
+        }
+        std::vector<sparse_row>().swap(rows);
+        std::vector<label_count>().swap(base_entries);
+
         array_2d<double> cut_card_intersection;
         for (index_t i = 0; i < num_cuts; i++) {
             auto hc = hc_explorer.horizontal_cut_from_index(i);
             const auto &nodes = hc.nodes;
-            cut_card_intersection.resize({nodes.size(), num_gt_regions});
-            for (index_t k = 0; k < (index_t) nodes.size(); k++) {
-                const auto *src = card_intersection.data() + nodes(k) * num_gt_regions;
-                std::copy(src, src + num_gt_regions, cut_card_intersection.data() + k * num_gt_regions);
-            }
-            scores(i) = partition_scorer.score(cut_card_intersection);
-        }
-
-        size_t num_regions_ground_truth = 0;
-        for (size_t j = 0; j < num_gt_regions; j++) {
-            if (card_intersection(root(tree), j) != 0) {
-                num_regions_ground_truth++;
+            if constexpr (built_in_scorer) {
+                // same evaluation order as the dense scorers: terms and areas summed in the order of the nodes
+                double sum = 0;
+                double total = 0;
+                for (auto n: nodes) {
+                    sum += marked_terms[marked_slot[n]];
+                    total += marked_areas[marked_slot[n]];
+                }
+                hg_assert(total != 0, "The sum of the card intersection matrix must be non-zero.");
+                scores(i) = sum / total;
+            } else {
+                cut_card_intersection.resize({nodes.size(), (size_t) num_gt_regions});
+                for (index_t k = 0; k < (index_t) nodes.size(); k++) {
+                    const auto *src = marked_rows.data() + marked_slot[nodes(k)] * num_gt_regions;
+                    std::copy(src, src + num_gt_regions, cut_card_intersection.data() + k * num_gt_regions);
+                }
+                scores(i) = partition_scorer.score(cut_card_intersection);
             }
         }
 
