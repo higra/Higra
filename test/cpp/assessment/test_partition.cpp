@@ -20,7 +20,7 @@ namespace test_partition {
             array_1d<int> gt1{ 0, 0, 1, 1, 1, 2, 2, 3, 3 };
             array_1d<int> gt2{ 0, 0, 0, 0, 1, 1, 1, 1, 1 };
 
-            auto r = card_intersections(candidate, hg_test::stack(gt1, gt2));
+            auto r = partition_internal::card_intersections(candidate, hg_test::stack(gt1, gt2));
 
             std::vector<array_2d<index_t>> ref =
             {
@@ -114,8 +114,8 @@ namespace test_partition {
     }
 
     TEST_CASE("partition scorers on views and gathered matrices", "[assessment_partition]") {
-        auto card_intersections = hg::card_intersections<double>(array_1d<int>{0, 0, 1, 1, 1, 2, 2, 0, 2, 1, 1, 2},
-                                                                 array_1d<int>{1, 1, 1, 3, 3, 3, 3, 4, 4, 4, 1, 1});
+        auto card_intersections = partition_internal::card_intersections<double>(array_1d<int>{0, 0, 1, 1, 1, 2, 2, 0, 2, 1, 1, 2},
+                                                                                     array_1d<int>{1, 1, 1, 3, 3, 3, 3, 4, 4, 4, 1, 1});
         const array_2d<double> &ci = card_intersections[0];
         // the matrix as rows 1 to 3 of a larger one
         const index_t nr = ci.shape(0), nc = ci.shape(1);
@@ -203,11 +203,158 @@ namespace test_partition {
 
     TEMPLATE_TEST_CASE("cardinal of intersections of empty unsigned labelisations", "[assessment_partition]",
                        uint8_t, uint64_t) {
-        // one region (the lowest value of the type plus one) for empty labelisations
+        // no region in empty labelisations
         array_1d<TestType> empty = hg::empty<TestType>({0});
-        auto r = card_intersections(empty, empty);
+        auto r = partition_internal::card_intersections(empty, empty);
         REQUIRE(r.size() == 1);
-        REQUIRE((r[0] == array_2d<index_t>{{0}}));
+        REQUIRE(r[0].shape(0) == 0);
+        REQUIRE(r[0].shape(1) == 0);
+    }
+
+    TEMPLATE_TEST_CASE("compact labels", "[assessment_partition]", int8_t, uint8_t, int32_t, int64_t, uint64_t) {
+        // largest label smaller than the number of elements (lookup table), unused labels 0 and 2
+        array_1d<TestType> dense{3, 1, 1, 4, 3, 1};
+        auto r = partition_internal::compact_labels(dense.view());
+        REQUIRE(r.second == 3);
+        REQUIRE((r.first == array_1d<index_t>{1, 0, 0, 2, 1, 0}));
+
+        // largest label not smaller than the number of elements (sort)
+        array_1d<TestType> large{5, 3, 3, 7, 5, 3};
+        r = partition_internal::compact_labels(large.view());
+        REQUIRE(r.second == 3);
+        REQUIRE((r.first == array_1d<index_t>{1, 0, 0, 2, 1, 0}));
+
+        // sparse case: largest value of the type
+        const TestType big = std::numeric_limits<TestType>::max();
+        array_1d<TestType> sparse{big, 0, 2, big, 2};
+        r = partition_internal::compact_labels(sparse.view());
+        REQUIRE(r.second == 3);
+        REQUIRE((r.first == array_1d<index_t>{2, 0, 1, 2, 1}));
+
+        // single label
+        array_1d<TestType> single{big, big};
+        r = partition_internal::compact_labels(single.view());
+        REQUIRE(r.second == 1);
+        REQUIRE((r.first == array_1d<index_t>{0, 0}));
+
+        array_1d<TestType> empty = hg::empty<TestType>({0});
+        r = partition_internal::compact_labels(empty.view());
+        REQUIRE(r.second == 0);
+        REQUIRE(r.first.size() == 0);
+
+        if (std::is_signed<TestType>::value) {
+            array_1d<TestType> negative{0, 1, (TestType) -1};
+            REQUIRE_THROWS(partition_internal::compact_labels(negative.view()));
+            array_1d<TestType> lowest{std::numeric_limits<TestType>::lowest(), big};
+            REQUIRE_THROWS(partition_internal::compact_labels(lowest.view()));
+        }
+    }
+
+    TEST_CASE("cardinal of intersections and assess partition with sparse labels", "[assessment_partition]") {
+        array_1d<int64_t> candidate{0, 0, 0, 1, 1, 1, 2, 2, 2};
+        array_2d<int64_t> ground_truths{{0, 0, 1, 1, 1, 2, 2, 3, 3},
+                                        {0, 0, 0, 0, 1, 1, 1, 1, 1}};
+        // strictly increasing, sparse relabelling
+        auto sparse = [](int64_t v) {
+            const int64_t values[] = {3, 1000000000000, (int64_t) 1 << 62, std::numeric_limits<int64_t>::max()};
+            return values[v];
+        };
+        array_1d<int64_t> sparse_candidate = hg::empty_like(candidate);
+        array_2d<int64_t> sparse_ground_truths = hg::empty_like(ground_truths);
+        for (index_t i = 0; i < candidate.size(); i++) {
+            sparse_candidate(i) = sparse(candidate(i));
+        }
+        for (index_t i = 0; i < ground_truths.size(); i++) {
+            sparse_ground_truths.data()[i] = sparse(ground_truths.data()[i]);
+        }
+
+        auto ref = partition_internal::card_intersections(candidate, ground_truths);
+        auto r = partition_internal::card_intersections(sparse_candidate, sparse_ground_truths);
+        REQUIRE(r.size() == ref.size());
+        for (size_t i = 0; i < ref.size(); i++) {
+            REQUIRE((r[i] == ref[i]));
+        }
+
+        // unused labels are removed: same matrices as with compact labels
+        array_1d<uint64_t> unused_candidate{2, 2, 2, 7, 7, 7, std::numeric_limits<uint64_t>::max(), 18446744073709551614ull,
+                                            std::numeric_limits<uint64_t>::max()};
+        auto r2 = partition_internal::card_intersections(unused_candidate, ground_truths.row(0));
+        REQUIRE((r2[0] == array_2d<index_t>{{2, 1, 0, 0}, {0, 2, 1, 0}, {0, 0, 0, 1}, {0, 0, 1, 1}}));
+
+        auto check = [&](const auto &scorer) {
+            const auto s = assess_partition(candidate, ground_truths, scorer);
+            REQUIRE(assess_partition(sparse_candidate, sparse_ground_truths, scorer) == s);
+            REQUIRE(assess_partition(sparse_candidate, ground_truths, scorer) == s);
+            REQUIRE(assess_partition(candidate, sparse_ground_truths, scorer) == s);
+        };
+        check(scorer_partition_BCE());
+        check(scorer_partition_DHamming());
+        check(scorer_partition_DCovering());
+    }
+
+    TEST_CASE("cardinal of intersections, small and large unused labels", "[assessment_partition]") {
+        // 30 elements, candidate labels {0, 2, 5}, ground-truth labels {1, 3}: the matrix indexed by the labels
+        // (6 x 4) has fewer than 30 elements
+        array_1d<int64_t> candidate = array_1d<int64_t>::from_shape({30});
+        array_1d<int64_t> ground_truth = array_1d<int64_t>::from_shape({30});
+        const int64_t candidate_values[] = {0, 2, 5};
+        const int64_t ground_truth_values[] = {1, 3};
+        for (index_t i = 0; i < 30; i++) {
+            candidate(i) = candidate_values[(i * 7) % 3];
+            ground_truth(i) = ground_truth_values[(i / 3 + i) % 2];
+        }
+        array_1d<int64_t> compact_candidate = hg::empty_like(candidate);
+        array_1d<int64_t> compact_ground_truth = hg::empty_like(ground_truth);
+        array_1d<int64_t> large_candidate = hg::empty_like(candidate);
+        array_1d<int64_t> large_ground_truth = hg::empty_like(ground_truth);
+        for (index_t i = 0; i < 30; i++) {
+            compact_candidate(i) = (candidate(i) == 0) ? 0 : ((candidate(i) == 2) ? 1 : 2);
+            compact_ground_truth(i) = (ground_truth(i) == 1) ? 0 : 1;
+            large_candidate(i) = candidate(i) * 1000000000000ll;
+            large_ground_truth(i) = ground_truth(i) * 1000000000000ll;
+        }
+
+        auto ref = partition_internal::card_intersections(compact_candidate, compact_ground_truth);
+        REQUIRE(ref[0].shape(0) == 3);
+        REQUIRE(ref[0].shape(1) == 2);
+        REQUIRE(hg::sum(ref[0]) == 30);
+        // labels used directly, then unused rows and columns removed
+        auto r1 = partition_internal::card_intersections(candidate, ground_truth);
+        // labels relabelled
+        auto r2 = partition_internal::card_intersections(large_candidate, large_ground_truth);
+        auto r3 = partition_internal::card_intersections(candidate, large_ground_truth);
+        REQUIRE((r1[0] == ref[0]));
+        REQUIRE((r2[0] == ref[0]));
+        REQUIRE((r3[0] == ref[0]));
+
+        // unused labels kept: the matrix indexed by the labels
+        auto r4 = partition_internal::card_intersections(candidate, ground_truth, false);
+        REQUIRE(r4[0].shape(0) == 6);
+        REQUIRE(r4[0].shape(1) == 4);
+        REQUIRE((partition_internal::remove_empty_rows_and_columns(std::move(r4[0])) == ref[0]));
+        auto r5 = partition_internal::card_intersections(large_candidate, large_ground_truth, false);
+        REQUIRE((r5[0] == ref[0]));
+
+        for (const auto &c: {candidate, large_candidate}) {
+            for (const auto &g: {ground_truth, large_ground_truth}) {
+                REQUIRE(assess_partition(c, g, scorer_partition_BCE()) ==
+                        assess_partition(compact_candidate, compact_ground_truth, scorer_partition_BCE()));
+                REQUIRE(assess_partition(c, g, scorer_partition_DCovering()) ==
+                        assess_partition(compact_candidate, compact_ground_truth, scorer_partition_DCovering()));
+                REQUIRE(assess_partition(c, g, scorer_partition_DHamming()) ==
+                        assess_partition(compact_candidate, compact_ground_truth, scorer_partition_DHamming()));
+            }
+        }
+    }
+
+    TEST_CASE("assess partition with negative labels", "[assessment_partition]") {
+        array_1d<int> labels{0, 0, 1, 1};
+        array_1d<int> negative{0, 0, -1, 1};
+        array_2d<int> negative_ground_truths{{0, 0, 1, 1}, {0, -5, 1, 1}};
+        REQUIRE_THROWS(assess_partition(negative, labels, scorer_partition_BCE()));
+        REQUIRE_THROWS(assess_partition(labels, negative, scorer_partition_BCE()));
+        REQUIRE_THROWS(assess_partition(labels, negative_ground_truths, scorer_partition_DHamming()));
+        REQUIRE_THROWS(assess_partition(labels, negative, scorer_partition_DCovering()));
     }
 
     TEMPLATE_TEST_CASE("partition scorers with empty rows or columns", "[assessment_partition]",

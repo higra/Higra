@@ -11,6 +11,8 @@
 #pragma once
 
 #include "../structure/array.hpp"
+#include <algorithm>
+#include <cstdint>
 #include <limits>
 #include <type_traits>
 #include <utility>
@@ -40,6 +42,85 @@ namespace hg {
         template<typename V>
         inline V select_max(const V &a, const V &b) {
             return (a > b) ? a : b;
+        }
+
+        template<typename T, bool = std::is_signed<T>::value>
+        struct unsigned_label {
+            using type = T;
+        };
+
+        template<typename T>
+        struct unsigned_label<T, true> {
+            using type = std::make_unsigned_t<T>;
+        };
+
+        /**
+         * Largest label of a non-empty labelisation. Throws if a label is negative.
+         *
+         * The labels are compared as unsigned integers: a negative label is then larger than any non-negative
+         * one, so a single comparison per element gives both the maximum and the check.
+         */
+        template<typename T>
+        uint64_t label_max(array_view<const T> labels) {
+            static_assert(std::is_integral<T>::value, "Labels must be integral.");
+            using U = typename unsigned_label<T>::type;
+            hg_assert(labels.size() > 0, "The labelisation must not be empty.");
+            // a signed integer type and its unsigned counterpart may alias each other
+            const U max_label = hg::max(array_view<const U>(reinterpret_cast<const U *>(labels.data()),
+                                                            labels.shape(), labels.device()));
+            if constexpr (std::is_signed<T>::value) {
+                hg_assert(max_label <= (U) std::numeric_limits<T>::max(), "Labels must be non-negative.");
+            }
+            return (uint64_t) max_label;
+        }
+
+        /**
+         * Relabels a labelisation with consecutive labels 0, 1, ..., k - 1, where k is the number of distinct
+         * labels. The order of labels is preserved: if a < b, the new label of a is smaller than the new label
+         * of b.
+         *
+         * Throws if a label is negative.
+         *
+         * @tparam T integral type of labels
+         * @param labels input labelisation
+         * @return a pair (new labels, k)
+         */
+        template<typename T>
+        std::pair<array_1d<index_t>, index_t> compact_labels(array_view<const T> labels) {
+            static_assert(std::is_integral<T>::value, "Labels must be integral.");
+            const index_t n = labels.size();
+            array_1d<index_t> result = array_1d<index_t>::from_shape({(size_t) n});
+            if (n == 0) {
+                return {std::move(result), 0};
+            }
+
+            const T *data = labels.data();
+            const uint64_t max_label = label_max(labels);
+            index_t num_labels = 0;
+            if (max_label < (uint64_t) n) {
+                // lookup table indexed by the labels, of size max_label + 1 <= n
+                std::vector<index_t> table((size_t) max_label + 1, invalid_index);
+                for (index_t i = 0; i < n; i++) {
+                    table[(size_t) data[i]] = 0;
+                }
+                for (auto &v: table) {
+                    if (v != invalid_index) {
+                        v = num_labels++;
+                    }
+                }
+                for (index_t i = 0; i < n; i++) {
+                    result(i) = table[(size_t) data[i]];
+                }
+            } else {
+                std::vector<T> sorted(data, data + n);
+                std::sort(sorted.begin(), sorted.end());
+                sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
+                num_labels = (index_t) sorted.size();
+                for (index_t i = 0; i < n; i++) {
+                    result(i) = (index_t) (std::lower_bound(sorted.begin(), sorted.end(), data[i]) - sorted.begin());
+                }
+            }
+            return {std::move(result), num_labels};
         }
 
         /**
@@ -104,41 +185,127 @@ namespace hg {
             std::vector<value_type> row_sums;
             std::vector<value_type> col_sums;
         };
-    }
 
-    template<typename value_type=index_t, typename T1, typename T2>
-    auto card_intersections(array_view<const T1> candidate,
-                            array_view<const T2> ground_truths) {
-
-        hg_assert_integral_value_type(candidate);
-        hg_assert_integral_value_type(ground_truths);
-
-        std::vector<array_2d<value_type>> result;
-        auto num_regions_candidate = array_internal::max_or_lowest(candidate) + 1;
-
-        auto compute = [&candidate, &result, num_regions_candidate](const auto &ground_truth) {
-            hg_assert_same_shape(candidate, ground_truth);
-            auto num_regions_ground_truth = array_internal::max_or_lowest(ground_truth) + 1;
-            array_shape shape_result{(index_t) num_regions_candidate, (index_t) num_regions_ground_truth};
-            result.emplace_back(shape_result, 0);
-            auto &r = result.back();
-
-            const auto *cf = candidate.data();
-            const auto *gtf = ground_truth.data();
-            for (index_t i = 0; i < candidate.size(); i++) {
-                r(cf[i], gtf[i])++;
+        /**
+         * Removes the rows and the columns of a 2d matrix whose elements are all equal to zero. The matrix is
+         * returned without copy if it has no such row or column.
+         */
+        template<typename value_type>
+        array_2d<value_type> remove_empty_rows_and_columns(array_2d<value_type> &&m) {
+            const index_t num_rows = m.shape(0);
+            const index_t num_cols = m.shape(1);
+            const value_type *data = m.data();
+            std::vector<char> row_used((size_t) num_rows, 0);
+            std::vector<char> col_used((size_t) num_cols, 0);
+            for (index_t i = 0; i < num_rows; i++) {
+                for (index_t j = 0; j < num_cols; j++) {
+                    if (data[i * num_cols + j] != 0) {
+                        row_used[i] = 1;
+                        col_used[j] = 1;
+                    }
+                }
             }
-        };
-
-        if (hg::same_shape(candidate.shape(), ground_truths.shape())) {
-            compute(ground_truths);
-        } else {
-            for (index_t i = 0; i < ground_truths.shape(0); i++) {
-                compute(ground_truths.row(i));
+            std::vector<index_t> rows;
+            std::vector<index_t> cols;
+            for (index_t i = 0; i < num_rows; i++) {
+                if (row_used[i]) {
+                    rows.push_back(i);
+                }
             }
+            for (index_t j = 0; j < num_cols; j++) {
+                if (col_used[j]) {
+                    cols.push_back(j);
+                }
+            }
+            if ((index_t) rows.size() == num_rows && (index_t) cols.size() == num_cols) {
+                return std::move(m);
+            }
+            array_2d<value_type> result = array_2d<value_type>::from_shape({rows.size(), cols.size()});
+            for (index_t i = 0; i < (index_t) rows.size(); i++) {
+                for (index_t j = 0; j < (index_t) cols.size(); j++) {
+                    result(i, j) = data[rows[i] * num_cols + cols[j]];
+                }
+            }
+            return result;
         }
 
-        return result;
+        /**
+         * Card intersection matrices between a candidate labelisation and one or several ground-truth
+         * labelisations (stacked along the first axis).
+         *
+         * Labels must be non-negative. Labels of each labelisation are relabelled as with compact_labels:
+         * element (i, j) of a matrix is the number of elements having the i-th smallest candidate label and
+         * the j-th smallest label of the ground truth.
+         *
+         * If remove_unused_labels is false, a matrix may instead be indexed by the labels themselves when it
+         * has at most as many elements as the labelisations: its rows and columns of unused labels are then
+         * zero. The partition scorers give the same scores for both matrices.
+         */
+        template<typename value_type=index_t, typename T1, typename T2>
+        auto card_intersections(array_view<const T1> candidate,
+                                array_view<const T2> ground_truths,
+                                bool remove_unused_labels = true) {
+
+            hg_assert_integral_value_type(candidate);
+            hg_assert_integral_value_type(ground_truths);
+
+            std::vector<array_2d<value_type>> result;
+            const index_t n = candidate.size();
+            // largest candidate label (non-negative labels: the conversion is exact)
+            const uint64_t max_candidate = (n > 0) ? label_max(candidate) : 0;
+            // relabelled candidate, computed if a ground truth needs it
+            std::pair<array_1d<index_t>, index_t> compact_candidate;
+            bool candidate_compacted = false;
+
+            auto compute = [&](const auto &ground_truth) {
+                hg_assert_same_shape(candidate, ground_truth);
+                if (n > 0) {
+                    const uint64_t max_ground_truth = label_max(ground_truth);
+                    if (max_candidate < (uint64_t) n && max_ground_truth < (uint64_t) n &&
+                        max_candidate + 1 <= (uint64_t) n / (max_ground_truth + 1)) {
+                        // the matrix indexed by the labels has at most n elements: count with the labels, then
+                        // remove the rows and the columns of the unused labels
+                        array_2d<value_type> r({(size_t) max_candidate + 1, (size_t) max_ground_truth + 1}, 0);
+                        const auto *cf = candidate.data();
+                        const auto *gtf = ground_truth.data();
+                        for (index_t i = 0; i < n; i++) {
+                            r(cf[i], gtf[i])++;
+                        }
+                        if (remove_unused_labels) {
+                            result.push_back(remove_empty_rows_and_columns(std::move(r)));
+                        } else {
+                            result.push_back(std::move(r));
+                        }
+                        return;
+                    }
+                }
+
+                if (!candidate_compacted) {
+                    compact_candidate = compact_labels(candidate);
+                    candidate_compacted = true;
+                }
+                const auto &candidate_labels = compact_candidate.first;
+                const auto compact_ground_truth = compact_labels(ground_truth);
+                const auto &ground_truth_labels = compact_ground_truth.first;
+                array_shape shape_result{compact_candidate.second, compact_ground_truth.second};
+                result.emplace_back(shape_result, 0);
+                auto &r = result.back();
+
+                for (index_t i = 0; i < candidate_labels.size(); i++) {
+                    r(candidate_labels(i), ground_truth_labels(i))++;
+                }
+            };
+
+            if (hg::same_shape(candidate.shape(), ground_truths.shape())) {
+                compute(ground_truths);
+            } else {
+                for (index_t i = 0; i < ground_truths.shape(0); i++) {
+                    compute(ground_truths.row(i));
+                }
+            }
+
+            return result;
+        }
     }
 
     struct scorer_partition_BCE {
@@ -242,7 +409,8 @@ namespace hg {
                           array_view<const T2> xground_truths,
                           const scorer_t &scorer) {
         hg_assert(xcandidate.size() > 0, "The candidate partition must not be empty.");
-        auto card_intersections = hg::card_intersections<double>(xcandidate, xground_truths);
+        // empty rows and columns do not change the scores
+        auto card_intersections = partition_internal::card_intersections<double>(xcandidate, xground_truths, false);
         return assess_partition(card_intersections, scorer);
     }
 

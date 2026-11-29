@@ -52,10 +52,9 @@ class TestFragmentationCurve(unittest.TestCase):
             self.assertTrue(np.isclose(hg.assess_partition(candidate.reshape(3, 4),
                                                            np.stack((gt1, gt2)).reshape(2, 3, 4), measure),
                                        ref12, rtol=1e-14))
-            # candidate with unused labels (DHamming and DCovering only: unused candidate labels give NaN with BCE)
-            if measure != hg.PartitionMeasure.BCE:
-                sparse_candidate = np.asarray((0, 0, 2, 2, 2, 5, 5, 0, 5, 2, 2, 5), dtype=np.int32)
-                self.assertTrue(np.isclose(hg.assess_partition(sparse_candidate, gt2, measure), ref2, rtol=1e-14))
+            # candidate with unused labels
+            sparse_candidate = np.asarray((0, 0, 2, 2, 2, 5, 5, 0, 5, 2, 2, 5), dtype=np.int32)
+            self.assertTrue(np.isclose(hg.assess_partition(sparse_candidate, gt2, measure), ref2, rtol=1e-14))
 
 
     def test_assess_partition_non_contiguous_labels(self):
@@ -66,6 +65,31 @@ class TestFragmentationCurve(unittest.TestCase):
             self.assertTrue(hg.assess_partition(candidate, ground_truth, measure) == 1)
             self.assertTrue(hg.assess_partition(ground_truth, candidate, measure) == 1)
             self.assertTrue(hg.assess_partition(candidate, ground_truths, measure) == 1)
+
+    def test_assess_partition_large_labels(self):
+        candidate = np.asarray((0, 0, 1, 1, 1, 2, 2, 0, 2, 1, 1, 2), dtype=np.int64)
+        gt1 = np.asarray((1, 1, 1, 3, 3, 3, 3, 0, 0, 0, 1, 1), dtype=np.int64)
+        gt2 = np.asarray((0, 0, 0, 0, 0, 2, 2, 2, 2, 2, 2, 2), dtype=np.int64)
+        ground_truths = np.stack((gt1, gt2))
+        for measure in (hg.PartitionMeasure.BCE, hg.PartitionMeasure.DHamming, hg.PartitionMeasure.DCovering):
+            ref = hg.assess_partition(candidate, ground_truths, measure)
+            # same partitions with labels shifted by a large value
+            self.assertTrue(hg.assess_partition(candidate + 10 ** 12, ground_truths, measure) == ref)
+            self.assertTrue(hg.assess_partition(candidate, ground_truths + 10 ** 12, measure) == ref)
+            self.assertTrue(hg.assess_partition(candidate * 10 ** 15, ground_truths * 2 ** 61, measure) == ref)
+            self.assertTrue(hg.assess_partition((candidate * 10 ** 15).astype(np.uint64),
+                                                ground_truths.astype(np.uint64) + np.uint64(2 ** 63), measure) == ref)
+
+    def test_assess_partition_negative_labels(self):
+        labels = np.asarray((0, 0, 1, 1), dtype=np.int32)
+        negative = np.asarray((0, 0, -1, 1), dtype=np.int32)
+        for measure in (hg.PartitionMeasure.BCE, hg.PartitionMeasure.DHamming, hg.PartitionMeasure.DCovering):
+            with self.assertRaises(RuntimeError):
+                hg.assess_partition(negative, labels, measure)
+            with self.assertRaises(RuntimeError):
+                hg.assess_partition(labels, negative, measure)
+            with self.assertRaises(RuntimeError):
+                hg.assess_partition(labels, np.stack((labels, negative)), measure)
 
     def test_assess_partition_empty(self):
         empty = np.zeros((0,), dtype=np.int32)

@@ -77,8 +77,21 @@ Unreleased
   ``RuntimeError`` with ``argmin`` and ``argmax``: these functions accumulate their own results, which mixed
   positions with values.
 
+- :func:`~higra.assess_partition`, :func:`~higra.assess_fragmentation_horizontal_cut`,
+  :func:`~higra.assess_fragmentation_optimal_cut`, :func:`~higra.make_assesser_fragmentation_optimal_cut` and
+  :func:`~higra.dendrogram_purity` use memory proportional to the number of distinct labels instead of the largest
+  label value. Labels do not need to be contiguous: large label values, such as node indices, previously raised
+  ``MemoryError``.
+
+- The same functions raise an error when a label is negative: ``RuntimeError``, or ``ValueError`` for
+  :func:`~higra.dendrogram_purity`. Negative labels previously caused out of bounds accesses; in
+  :func:`~higra.dendrogram_purity`, the label -1 was counted as the largest label, which gave a wrong score.
+
 - C++ API:
 
+  - ``hg::card_intersections`` moves to the namespace ``hg::partition_internal``. The rows and columns of its
+    matrices correspond to the distinct labels of the candidate and of the ground truth, in increasing order:
+    labels that do not appear no longer give empty rows or columns.
   - Copies of the lowest common ancestor solvers ``hg::lca_sparse_table`` and ``hg::lca_sparse_table_block`` no
     longer depend on the original object, which they previously read after it was destroyed.
   - ``hg::rag_back_project_weights`` throws an exception for weights of dimension 0, or when a map value is neither

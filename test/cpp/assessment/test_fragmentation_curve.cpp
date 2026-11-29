@@ -349,4 +349,93 @@ namespace test_fragmentation_curve {
         REQUIRE(almost_equal(assesser.optimal_score(), 2.75 / num_leaves(t)));
         REQUIRE(assesser.fragmentation_curve().scores().size() == 1);
     }
+    namespace {
+        // strictly increasing, sparse relabelling of the labels 0 to 3
+        template<typename T>
+        array_1d<T> sparse_labels(const array_1d<int> &labels) {
+            const T values[] = {3, (T) 1000000000000ll, (T) ((uint64_t) 1 << 62), std::numeric_limits<T>::max()};
+            array_1d<T> result = array_1d<T>::from_shape({labels.size()});
+            for (index_t i = 0; i < labels.size(); i++) {
+                result(i) = values[labels(i)];
+            }
+            return result;
+        }
+    }
+
+    TEMPLATE_TEST_CASE("fragmentation curve horizontal cut, sparse labels", "[fragmentation_curve]",
+                       int64_t, uint64_t) {
+        hg::tree tree{array_1d<index_t>{11, 11, 11, 12, 12, 16, 13, 13, 13, 14, 14, 17, 16, 15, 15, 18, 17, 18, 18}};
+        array_1d<int> altitudes{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 3, 1, 2, 3};
+        array_1d<int> ground_truth{0, 0, 0, 0, 3, 3, 3, 1, 1, 1, 1};
+        auto sparse_ground_truth = sparse_labels<TestType>(ground_truth);
+
+        hg::tree tree_rag{array_1d<index_t>{9, 9, 9, 10, 10, 13, 12, 11, 11, 14, 13, 12, 15, 14, 15, 15}};
+        array_1d<int> altitudes_rag{0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 3, 1, 2, 3};
+        array_1d<int> ground_truth_rag{0, 0, 0, 0, 1, 1, 1, 3, 3, 3, 3};
+        auto sparse_ground_truth_rag = sparse_labels<TestType>(ground_truth_rag);
+        array_1d<index_t> vertex_map{0, 1, 2, 3, 4, 5, 6, 6, 6, 7, 8};
+
+        auto check = [&](const auto &scorer) {
+            auto ref = assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, scorer);
+            auto res = assess_fragmentation_horizontal_cut(tree, altitudes, sparse_ground_truth, scorer);
+            REQUIRE(res.num_regions() == ref.num_regions());
+            REQUIRE(res.scores() == ref.scores());
+            REQUIRE(res.num_regions_ground_truth() == 3);
+
+            auto ref_rag = assess_fragmentation_horizontal_cut(tree_rag, altitudes_rag, ground_truth_rag, scorer,
+                                                               vertex_map);
+            auto res_rag = assess_fragmentation_horizontal_cut(tree_rag, altitudes_rag, sparse_ground_truth_rag,
+                                                               scorer, vertex_map);
+            REQUIRE(res_rag.num_regions() == ref_rag.num_regions());
+            REQUIRE(res_rag.scores() == ref_rag.scores());
+            REQUIRE(res_rag.num_regions_ground_truth() == 3);
+        };
+        check(scorer_partition_BCE());
+        check(scorer_partition_DHamming());
+        check(scorer_partition_DCovering());
+    }
+
+    TEMPLATE_TEST_CASE("fragmentation curve optimal cut, sparse labels", "[fragmentation_curve]",
+                       int64_t, uint64_t) {
+        hg::tree t{array_1d<index_t>{8, 8, 9, 9, 10, 10, 11, 13, 12, 12, 11, 13, 14, 14, 14}};
+        array_1d<int> ground_truth{0, 0, 3, 3, 3, 1, 1, 1};
+        auto sparse_ground_truth = sparse_labels<TestType>(ground_truth);
+        array_1d<index_t> vertex_map = hg::arange<index_t>(8);
+
+        for (auto measure: {optimal_cut_measure::BCE, optimal_cut_measure::DHamming, optimal_cut_measure::DCovering}) {
+            assesser_fragmentation_optimal_cut ref(t, ground_truth, measure);
+            for (const auto &vm: {array_1d<index_t>{}, vertex_map}) {
+                assesser_fragmentation_optimal_cut res(t, sparse_ground_truth, measure, vm);
+                auto c_ref = ref.fragmentation_curve();
+                auto c_res = res.fragmentation_curve();
+                REQUIRE(c_res.num_regions() == c_ref.num_regions());
+                REQUIRE(c_res.scores() == c_ref.scores());
+                REQUIRE(c_res.num_regions_ground_truth() == 3);
+                REQUIRE(res.optimal_number_of_regions() == ref.optimal_number_of_regions());
+                REQUIRE(res.optimal_score() == ref.optimal_score());
+                REQUIRE(res.optimal_partition() == ref.optimal_partition());
+                REQUIRE(res.optimal_partition(5) == ref.optimal_partition(5));
+                REQUIRE(res.straightened_altitudes() == ref.straightened_altitudes());
+            }
+        }
+    }
+
+    TEST_CASE("fragmentation curves, negative labels", "[fragmentation_curve]") {
+        hg::tree t{array_1d<index_t>{8, 8, 9, 9, 10, 10, 11, 13, 12, 12, 11, 13, 14, 14, 14}};
+        array_1d<double> altitudes{0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 3, 4, 5};
+        array_1d<int> ground_truth{0, 0, 1, 1, 1, -1, 2, 2};
+        array_1d<index_t> vertex_map = hg::arange<index_t>(8);
+        REQUIRE_THROWS(assesser_fragmentation_optimal_cut(t, ground_truth, optimal_cut_measure::BCE));
+        REQUIRE_THROWS(assesser_fragmentation_optimal_cut(t, ground_truth, optimal_cut_measure::BCE, vertex_map));
+        REQUIRE_THROWS(assess_fragmentation_horizontal_cut(t, altitudes, ground_truth, scorer_partition_BCE()));
+        REQUIRE_THROWS(assess_fragmentation_horizontal_cut(t, altitudes, ground_truth, scorer_partition_BCE(),
+                                                           vertex_map));
+    }
+    TEST_CASE("fragmentation curves, empty inputs", "[fragmentation_curve]") {
+        hg::tree t(array_1d<index_t>::from_shape({0}));
+        array_1d<double> altitudes = array_1d<double>::from_shape({0});
+        array_1d<int> ground_truth = array_1d<int>::from_shape({0});
+        REQUIRE_THROWS(assesser_fragmentation_optimal_cut(t, ground_truth, optimal_cut_measure::BCE));
+        REQUIRE_THROWS(assess_fragmentation_horizontal_cut(t, altitudes, ground_truth, scorer_partition_BCE()));
+    }
 }

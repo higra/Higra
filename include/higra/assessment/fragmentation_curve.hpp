@@ -15,6 +15,7 @@
 #include "../algo/tree.hpp"
 #include "../algo/rag.hpp"
 #include "../algo/horizontal_cuts.hpp"
+#include "partition.hpp"
 #include <limits>
 
 namespace hg {
@@ -103,18 +104,20 @@ namespace hg {
                 array_view<const T> ground_truth,
                 array_view<const index_t> vertex_map = {}) {
             hg_assert_1d_array(ground_truth);
+            hg_assert(ground_truth.size() > 0, "The ground truth must not be empty.");
 
-            auto num_regions_ground_truth = hg::max(ground_truth) + 1;
-            array_2d<index_t> card_intersection_leaves({num_leaves(tree), (size_t) num_regions_ground_truth}, 0);
+            const auto compact_ground_truth = partition_internal::compact_labels(ground_truth);
+            const auto &labels = compact_ground_truth.first;
+            array_2d<index_t> card_intersection_leaves({num_leaves(tree), (size_t) compact_ground_truth.second}, 0);
             if (vertex_map.size() <= 1) { // no rag
                 hg_assert_leaf_weights(tree, ground_truth);
                 for (auto i: leaves_iterator(tree)) {
-                    card_intersection_leaves(i, ground_truth(i))++;
+                    card_intersection_leaves(i, labels(i))++;
                 }
             } else { // tree on rag
                 hg_assert(vertex_map.size() == ground_truth.size(), "Vertex map and ground truth sizes do not match.");
                 for (index_t i = 0; i < (index_t) vertex_map.size(); i++) {
-                    card_intersection_leaves(vertex_map(i), ground_truth(i))++;
+                    card_intersection_leaves(vertex_map(i), labels(i))++;
                 }
             }
 
@@ -137,8 +140,8 @@ namespace hg {
          * leaves and the BCE quality measure. The algorithms will explore optimal cuts containing at most
          * max_regions regions.
          *
-         * The ground truth labelisation must be normalized (i.e. its labels must be positive integers
-         * in the interval [0, num_regions[).
+         * The labels of the ground truth labelisation must be non-negative integers; they do not need to be
+         * contiguous.
          *
          * @tparam tree_t tree type
          * @tparam T type of labels
@@ -157,16 +160,18 @@ namespace hg {
                 m_tree(tree) {
             hg_assert_1d_array(ground_truth);
             hg_assert_integral_value_type(ground_truth);
+            hg_assert(ground_truth.size() > 0, "The ground truth must not be empty.");
 
             hg_assert(max_regions > 0, "The maximum number of regions must be positive.");
             m_tree.compute_children();
 
             max_regions = (std::min)(max_regions, static_cast<size_t>(num_leaves(m_tree)));
 
-            size_t num_regions_ground_truth = hg::max(ground_truth) + 1;
+            const auto compact_ground_truth = partition_internal::compact_labels(ground_truth);
+            const auto &labels = compact_ground_truth.first;
 
-            array_1d<index_t> region_gt_areas({num_regions_ground_truth}, 0);
-            for (auto v:ground_truth) {
+            array_1d<index_t> region_gt_areas({(size_t) compact_ground_truth.second}, 0);
+            for (auto v: labels) {
                 region_gt_areas[v]++;
             }
 
@@ -179,13 +184,13 @@ namespace hg {
             if (vertex_map.size() <= 1) { // no rag
                 hg_assert_leaf_weights(m_tree, ground_truth);
                 for (auto i: leaves_iterator(m_tree)) {
-                    card_intersection_leaves(i, ground_truth(i))++;
+                    card_intersection_leaves(i, labels(i))++;
                 }
                 region_tree_area = attribute_area(m_tree);
             } else { // tree on rag
                 hg_assert(vertex_map.size() == ground_truth.size(), "Vertex map and ground truth sizes do not match.");
                 for (index_t i = 0; i < (index_t) vertex_map.size(); i++) {
-                    card_intersection_leaves(vertex_map(i), ground_truth(i))++;
+                    card_intersection_leaves(vertex_map(i), labels(i))++;
                 }
                 array_1d<index_t> ones = hg::ones<index_t>({vertex_map.size()});
                 region_tree_area = attribute_area(m_tree,

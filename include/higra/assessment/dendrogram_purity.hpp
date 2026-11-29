@@ -13,6 +13,7 @@
 #include "../graph.hpp"
 #include "../attribute/tree_attribute.hpp"
 #include "../accumulator/tree_accumulator.hpp"
+#include "partition.hpp"
 
 namespace hg {
 
@@ -51,7 +52,7 @@ namespace hg {
      * @tparam tree_t
      * @tparam T
      * @param tree input tree
-     * @param xleaf_labels must be a 1d array with values in [0, max_label]
+     * @param leaf_labels 1d array of non-negative integer labels (they do not need to be contiguous)
      * @return a score between 0 and 1 (higher is better)
      */
     template<typename tree_t, typename T>
@@ -59,15 +60,17 @@ namespace hg {
         hg_assert_1d_array(leaf_labels);
         hg_assert_leaf_weights(tree, leaf_labels);
         hg_assert_integral_value_type(leaf_labels);
+        hg_assert(leaf_labels.size() > 0, "The leaf labels must not be empty.");
 
         auto num_l = num_leaves(tree);
         auto area = attribute_area(tree);
 
-        auto max_label = hg::max(leaf_labels);
-        size_t num_labels = max_label + 1;
+        const auto compact_leaf_labels = partition_internal::compact_labels(leaf_labels);
+        const auto &labels = compact_leaf_labels.first;
+        size_t num_labels = (size_t) compact_leaf_labels.second;
         array_2d<double> label_histo_leaves = hg::zeros<double>({num_l, num_labels});
         for (index_t i = 0; i < (index_t) num_l; i++) {
-            label_histo_leaves(i, leaf_labels(i)) = 1;
+            label_histo_leaves(i, labels(i)) = 1;
         }
 
         auto label_histo = accumulate_sequential(tree, label_histo_leaves, accumulator_sum());
