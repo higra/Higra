@@ -46,17 +46,31 @@ def dendrogram_purity(tree, leaf_labels):
     in the tree, :math:`K` the number of classes, and :math:`C` the maximal number of children of a node in the tree.
 
     :param tree: input tree
-    :param leaf_labels: a 1d integral array of length `tree.num_leaves()`
+    :param leaf_labels: a 1d array of length `tree.num_leaves()` of non-negative integer labels (they do not need to
+        be contiguous)
     :return:  a score between 0 and 1 (higher is better)
     """
     if leaf_labels.ndim != 1 or leaf_labels.size != tree.num_leaves() or leaf_labels.dtype.kind != 'i':
         raise ValueError("leaf_labels must be a 1d integral array of length `tree.num_leaves()`")
 
+    if np.any(leaf_labels < 0):
+        raise ValueError("leaf_labels must be non-negative")
+
     num_l = tree.num_leaves()
     area = hg.attribute_area(tree)
 
+    # relabel with consecutive labels 0, ..., num_labels - 1, preserving their order
     max_label = np.max(leaf_labels)
-    num_labels = max_label + 1
+    if max_label < num_l:
+        used = np.zeros(max_label + 1, dtype=bool)
+        used[leaf_labels] = True
+        num_labels = np.count_nonzero(used)
+        if num_labels <= max_label:
+            leaf_labels = (np.cumsum(used) - 1)[leaf_labels]
+    else:
+        unique_labels, leaf_labels = np.unique(leaf_labels, return_inverse=True)
+        leaf_labels = leaf_labels.ravel()
+        num_labels = unique_labels.size
     label_histo_leaves = np.zeros((num_l, num_labels), dtype=np.float64)
     label_histo_leaves[np.arange(num_l), leaf_labels] = 1
 

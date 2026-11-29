@@ -56,7 +56,6 @@ namespace py_partition {
                 (m,
                  "Assess a given candidate partition with a ground-truth segmentation and an evaluation measure "
                  "(see enumeration PartitionMeasure). The candidate and ground-truth partitions must be given as "
-                 "labelisations with integers values between 0 (included) and the number of regions in the partition "
-                 "(excluded).");
+                 "labelisations with non-negative integer labels; the labels do not need to be contiguous.");
     }
 }

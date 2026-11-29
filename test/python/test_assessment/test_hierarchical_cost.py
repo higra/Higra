@@ -67,6 +67,23 @@ class TestHierarchicalCost(unittest.TestCase):
             v2 = dendrogram_purity_naif(tree, labels)
             self.assertTrue(np.allclose(v1, v2))
 
+    def test_dendrogram_purity_large_labels(self):
+        g = hg.get_4_adjacency_graph((10, 10))
+        np.random.seed(7)
+        tree, _ = hg.quasi_flat_zone_hierarchy(g, np.random.randint(0, 20, g.num_edges()))
+        labels = np.random.randint(0, 10, (100,), dtype=np.int64)
+        ref = hg.dendrogram_purity(tree, labels)
+        for sparse in (labels + 10 ** 12, labels * 2 ** 59, labels * 7):
+            self.assertTrue(np.isclose(hg.dendrogram_purity(tree, sparse), ref, rtol=1e-14))
+        self.assertTrue(np.isclose(dendrogram_purity_naif(tree, labels * 7), ref, rtol=1e-14))
+
+    def test_dendrogram_purity_negative_labels(self):
+        tree = hg.Tree((5, 5, 6, 7, 7, 6, 8, 8, 8))
+        # -1 must not be confused with the largest label
+        for labels in ((1, 1, 0, 1, -1), (-1, -1, -1, -1, -1)):
+            with self.assertRaises(ValueError):
+                hg.dendrogram_purity(tree, np.asarray(labels, dtype=np.int32))
+
     def test_dasgupta_cost(self):
         g = hg.get_4_adjacency_graph((3, 3))
         edge_weights = np.asarray((1, 7, 3, 7, 1, 1, 6, 5, 6, 4, 1, 2))

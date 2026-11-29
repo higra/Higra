@@ -28,7 +28,8 @@ def make_assesser_fragmentation_optimal_cut(tree,
         * the original graph of the leaf graph of the hierarchy if it is a region adjacency graph
 
     :param tree: input hierarchy (Concept :class:`~higra.CptHierarchy`)
-    :param ground_truth: labelisation of base graph vertices
+    :param ground_truth: labelisation of base graph vertices (non-negative integer labels; they do not need to be
+        contiguous)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.OptimalCutMeasure`)
     :param max_regions: maximum number of regions in the cuts (must be positive)
     :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
@@ -57,7 +58,8 @@ def assess_fragmentation_optimal_cut(tree,
         * the original graph of the leaf graph of the hierarchy if it is a region adjacency graph
 
     :param tree: input hierarchy (Concept :class:`~higra.CptHierarchy`)
-    :param ground_truth: labelisation of base graph vertices
+    :param ground_truth: labelisation of base graph vertices (non-negative integer labels; they do not need to be
+        contiguous)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.OptimalCutMeasure`)
     :param max_regions: maximum number of regions in the cuts (must be positive)
     :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
@@ -84,12 +86,18 @@ def assess_fragmentation_horizontal_cut(tree,
 
     :param tree: input hierarchy (Concept :class:`~higra.CptHierarchy`)
     :param altitudes: altitudes of the nodes of the input hierarchy
-    :param ground_truth: labelisation of base graph vertices
+    :param ground_truth: labelisation of base graph vertices (non-negative integer labels; they do not need to be
+        contiguous)
     :param measure: evaluation measure to use (see enumeration :class:`~higra.PartitionMeasure`)
     :param max_regions: maximum number of regions in the cuts
     :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
     :return: an object of type :class:`~higra.FragmentationCurve`
     """
+
+    if ground_truth.dtype.kind == 'u' and ground_truth.size > 0 and ground_truth.max() > np.iinfo(np.int64).max:
+        # labels outside of the int64 range: relabel them with consecutive labels, preserving their order
+        _, inverse = np.unique(ground_truth, return_inverse=True)
+        ground_truth = inverse.reshape(ground_truth.shape)
 
     if ground_truth.dtype != np.int64:
         ground_truth = ground_truth.astype(np.int64)

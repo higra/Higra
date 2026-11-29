@@ -62,4 +62,24 @@ namespace test_dendrogram_purity {
         array_1d<char> labels_char = hg::cast<char>(labels);
         REQUIRE(almost_equal(dendrogram_purity(t, labels_char), total / z, 1e-14));
     }
+    TEST_CASE("dendrogram purity sparse and negative labels", "[dendrogram purity]") {
+        tree t(array_1d<index_t>{9, 9, 10, 10, 10, 11, 11, 12, 12, 13, 13, 13, 14, 14, 14});
+        array_1d<int> labels{0, 3, 3, 0, 1, 1, 3, 1, 0};
+        const auto ref = dendrogram_purity(t, labels);
+
+        // strictly increasing, sparse relabelling: same result
+        array_1d<int64_t> sparse{5, std::numeric_limits<int64_t>::max(), std::numeric_limits<int64_t>::max(), 5,
+                                 1000000000000ll, 1000000000000ll, std::numeric_limits<int64_t>::max(),
+                                 1000000000000ll, 5};
+        REQUIRE(dendrogram_purity(t, sparse) == ref);
+        array_1d<uint64_t> sparse_unsigned = hg::cast<uint64_t>(sparse);
+        sparse_unsigned(1) = sparse_unsigned(2) = sparse_unsigned(6) = std::numeric_limits<uint64_t>::max();
+        REQUIRE(dendrogram_purity(t, sparse_unsigned) == ref);
+
+        array_1d<int> negative{0, 3, 3, 0, 1, 1, -1, 1, 0};
+        REQUIRE_THROWS(dendrogram_purity(t, negative));
+
+        tree empty_tree(array_1d<index_t>::from_shape({0}));
+        REQUIRE_THROWS(dendrogram_purity(empty_tree, array_1d<int>::from_shape({0})));
+    }
 }
