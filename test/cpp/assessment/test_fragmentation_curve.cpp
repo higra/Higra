@@ -16,6 +16,7 @@
 #include "higra/hierarchy/component_tree.hpp"
 #include "higra/algo/rag.hpp"
 #include "../test_utils.hpp"
+#include "catch2/matchers/catch_matchers_string.hpp"
 #include <cstring>
 
 namespace test_fragmentation_curve {
@@ -727,5 +728,456 @@ namespace test_fragmentation_curve {
         // without vertex map, the ground truth must have one label per leaf
         REQUIRE_THROWS(assess_fragmentation_horizontal_cut(tree_rag, altitudes_rag, ground_truth,
                                                            scorer_partition_BCE()));
+    }
+
+    namespace {
+        using fragmentation_curve_internal::dynamic_node;
+
+        // Optimal-cut assesser computing the node scores on the dense node x label matrix of the card
+        // intersections of the tree nodes with the ground-truth regions; the BCE score of a node without base
+        // vertex is 0.
+        class reference_optimal_cut {
+        public:
+            template<typename tree_t, typename T>
+            reference_optimal_cut(
+                    const tree_t &tree,
+                    array_view<const T> ground_truth,
+                    optimal_cut_measure measure,
+                    array_view<const index_t> vertex_map = {},
+                    size_t max_regions = 200):
+                    m_tree(tree) {
+                hg_assert_1d_array(ground_truth);
+                hg_assert_integral_value_type(ground_truth);
+                hg_assert(ground_truth.size() > 0, "The ground truth must not be empty.");
+
+                hg_assert(max_regions > 0, "The maximum number of regions must be positive.");
+                m_tree.compute_children();
+
+                max_regions = (std::min)(max_regions, static_cast<size_t>(num_leaves(m_tree)));
+
+                const auto compact_ground_truth = partition_internal::compact_labels(ground_truth);
+                const auto &labels = compact_ground_truth.first;
+
+                array_1d<index_t> region_gt_areas({(size_t) compact_ground_truth.second}, 0);
+                for (auto v: labels) {
+                    region_gt_areas[v]++;
+                }
+
+                m_num_regions_ground_truth = hg::count_nonzero(region_gt_areas);
+
+                array_1d<index_t> region_tree_area;
+
+                // for a tree node i, a gt region j: card_intersection(i, j) is the number of pixels in R_i cap R_j
+                array_2d<index_t> card_intersection_leaves{{num_leaves(m_tree), region_gt_areas.size()}, 0};
+                if (vertex_map.size() <= 1) { // no rag
+                    hg_assert_leaf_weights(m_tree, ground_truth);
+                    for (auto i: leaves_iterator(m_tree)) {
+                        card_intersection_leaves(i, labels(i))++;
+                    }
+                    region_tree_area = attribute_area(m_tree);
+                } else { // tree on rag
+                    hg_assert(vertex_map.size() == ground_truth.size(), "Vertex map and ground truth sizes do not match.");
+                    for (index_t i = 0; i < (index_t) vertex_map.size(); i++) {
+                        card_intersection_leaves(vertex_map(i), labels(i))++;
+                    }
+                    array_1d<index_t> ones = hg::ones<index_t>({vertex_map.size()});
+                    region_tree_area = attribute_area(m_tree,
+                                                      rag_accumulate(vertex_map, ones, accumulator_counter()));
+                }
+
+                array_2d<double> card_intersection = hg::cast<double>(
+                        accumulate_sequential(m_tree, card_intersection_leaves, accumulator_sum()));
+
+                // score of each node of the tree taken as a single region, computed row by row
+                const index_t num_nodes = (index_t) card_intersection.shape()[0];
+                const index_t num_gt_regions = (index_t) card_intersection.shape()[1];
+                const double *ci = card_intersection.data();
+                array_1d<double> scores = array_1d<double>::from_shape({(size_t) num_nodes});
+
+                switch (measure) {
+                    case optimal_cut_measure::BCE:
+                        for (index_t i = 0; i < num_nodes; i++) {
+                            const double *ci_row = ci + i * num_gt_regions;
+                            const double tree_area = (double) region_tree_area(i);
+                            double score = 0;
+                            for (index_t j = 0; j < num_gt_regions; j++) {
+                                const double c = ci_row[j];
+                                const double a = c / (double) region_gt_areas(j);
+                                const double b = c / tree_area;
+                                score += c * ((a < b) ? a : b);
+                            }
+                            scores(i) = (tree_area == 0) ? 0.0 : score; // empty node: 0
+                        }
+                        break;
+                    case optimal_cut_measure::DHamming:
+                        for (index_t i = 0; i < num_nodes; i++) {
+                            const double *ci_row = ci + i * num_gt_regions;
+                            double score = std::numeric_limits<double>::lowest();
+                            for (index_t j = 0; j < num_gt_regions; j++) {
+                                score = (score > ci_row[j]) ? score : ci_row[j];
+                            }
+                            scores(i) = score;
+                        }
+                        break;
+                    case optimal_cut_measure::DCovering:
+                        for (index_t i = 0; i < num_nodes; i++) {
+                            const double *ci_row = ci + i * num_gt_regions;
+                            const double tree_area = (double) region_tree_area(i);
+                            double score = std::numeric_limits<double>::lowest();
+                            for (index_t j = 0; j < num_gt_regions; j++) {
+                                const double c = ci_row[j];
+                                const double card_union = -c + (double) region_gt_areas(j) + tree_area;
+                                const double r = c / card_union;
+                                score = (score > r) ? score : r;
+                            }
+                            scores(i) = score * tree_area;
+                        }
+                        break;
+                }
+
+                // initialize scoring for single region partitions (the node itself)
+                for (auto i: leaves_to_root_iterator(m_tree)) {
+                    backtracking.push_back({{1, scores(i), 0, 0}});
+                }
+
+                for (auto i: leaves_to_root_iterator(m_tree, leaves_it::exclude)) {
+                    hg_assert(num_children(i, m_tree) == 2, "Only binary trees are supported.");
+
+                    auto &backtrack_i = backtracking[i];
+
+                    auto c1 = child(0, i, m_tree);
+                    auto c2 = child(1, i, m_tree);
+                    auto &backtrack_c1 = backtracking[c1];
+                    auto &backtrack_c2 = backtracking[c2];
+
+                    size_t max_regions_combination = backtrack_c1.size() + backtrack_c2.size(); // unlimited combinations
+                    max_regions_combination = (std::min)(max_regions, max_regions_combination);
+
+                    backtrack_i.resize(max_regions_combination);
+
+                    for (size_t k_c1 = 0;
+                         k_c1 < (std::min)(static_cast<size_t>(backtrack_c1.size()), max_regions); k_c1++) {
+                        auto &match_k_c1 = backtrack_c1[k_c1];
+                        for (size_t k_c2 = 0;
+                             k_c2 < (std::min)(static_cast<size_t>(backtrack_c2.size()),
+                                               max_regions_combination - k_c1 - 1); k_c2++) {
+                            auto &match_k_c2 = backtrack_c2[k_c2];
+                            size_t fusion_num_regions = k_c1 + k_c2 + 2; // +2 for indexing
+
+                            auto fusion_score = match_k_c1.score + match_k_c2.score;
+                            if (fusion_score > backtrack_i[fusion_num_regions - 1].score) {
+                                backtrack_i[fusion_num_regions - 1] = {fusion_num_regions, fusion_score, k_c1 + 1,
+                                                                       k_c2 + 1};
+                            }
+                        }
+                    }
+                }
+            }
+            auto fragmentation_curve() const {
+                auto &backtrack_root = backtracking[root(m_tree)];
+                array_1d<double> final_scores({backtrack_root.size()}, 0);
+                for (index_t i = 0; i < (index_t) backtrack_root.size(); i++) {
+                    final_scores(i) = backtrack_root[i].score;
+                }
+
+                const double n = (double) num_leaves(m_tree);
+                for (index_t i = 0; i < (index_t) final_scores.size(); i++) {
+                    final_scores(i) = final_scores(i) / n;
+                }
+
+                return hg::fragmentation_curve<>{
+                        hg::arange<double>(1, (double)((index_t)final_scores.size() + 1)),
+                        std::move(final_scores),
+                        m_num_regions_ground_truth};
+            }
+            auto optimal_number_of_regions() const {
+                auto &backtrack_root = backtracking[root(m_tree)];
+                return 1 + std::distance(
+                        backtrack_root.begin(),
+                        std::max_element(backtrack_root.begin(),
+                                         backtrack_root.end(),
+                                         [](const auto &a, const auto &b) { return a.score < b.score; }));
+            }
+            auto optimal_score() const {
+                auto &backtrack_root = backtracking[root(m_tree)];
+                return std::max_element(backtrack_root.begin(),
+                                        backtrack_root.end(),
+                                        [](const auto &a, const auto &b) { return a.score < b.score; }
+                )->score / (double) num_leaves(m_tree);
+            }
+            auto optimal_partition(size_t num_regions = 0) const {
+                if (num_regions == 0) {
+                    num_regions = optimal_number_of_regions();
+                }
+                array_1d<bool> non_cut_nodes({num_vertices(m_tree)}, true);
+                std::stack<std::pair<index_t, size_t>> s;
+                s.push({root(m_tree), num_regions});
+                while (!s.empty()) {
+                    index_t n;
+                    size_t k_n;
+                    std::tie(n, k_n) = s.top();
+                    s.pop();
+                    auto &node = backtracking[n][k_n - 1];
+                    non_cut_nodes[n] = false;
+
+                    if (node.back_track_k_left != 0) { // && node.back_track_k_right != 0
+                        s.push({child(0, n, m_tree), node.back_track_k_left});
+                        s.push({child(1, n, m_tree), node.back_track_k_right});
+                    }
+
+                }
+                array_1d<size_t> vertex_indices = hg::arange<size_t>(num_vertices(m_tree));
+                return reconstruct_leaf_data(m_tree,
+                                             vertex_indices,
+                                             non_cut_nodes);
+            }
+            auto straightened_altitudes(bool gain_only = false, bool normalize_result = true) const {
+                auto &backtrack_root = backtracking[root(m_tree)];
+                auto score_max = backtrack_root[0].score;
+
+                array_1d<double> altitudes({num_vertices(m_tree)}, 0);
+                stackv<std::pair<index_t, size_t>> stack;
+
+                auto back_track_cut = [&altitudes, &stack, this](size_t k, double score_gain) {
+                    stack.push({root(m_tree), k});
+                    while (!stack.empty()) {
+                        index_t n;
+                        size_t k_n;
+                        std::tie(n, k_n) = stack.top();
+                        stack.pop();
+                        if (parent(n, m_tree) != n) {
+                            altitudes(parent(n, m_tree)) += score_gain;
+                        }
+                        if (!is_leaf(n, m_tree)) {
+                            auto &node = backtracking[n][k_n - 1];
+                            if (node.back_track_k_left != 0) { // && node.back_track_k_right != 0
+                                stack.push({child(0, n, m_tree), node.back_track_k_left});
+                                stack.push({child(1, n, m_tree), node.back_track_k_right});
+                            }
+                        }
+                    }
+                };
+
+                for (index_t i = 1; i < (index_t) backtrack_root.size(); i++) {
+                    double score = backtrack_root[i].score;
+                    double previous_score = backtrack_root[i - 1].score;
+                    double score_gain = score - previous_score;
+                    if (!gain_only || score_gain > 0) {
+                        score_max = (std::max)(score_max, score);
+                        back_track_cut(i + 1, std::abs(score_gain) * 0.5); // *0.5 summation from two children
+                    }
+                }
+                if (normalize_result) {
+                    back_track_cut(backtrack_root.size(),
+                                   (score_max - altitudes[root(m_tree)]) * 0.5); // *0.5 summation from two children
+                }
+
+                return altitudes;
+            }
+
+
+        private:
+            std::vector<std::vector<dynamic_node>> backtracking;
+            const hg::tree m_tree;
+            size_t m_num_regions_ground_truth;
+        };
+
+        // tree on the pixels of a 10 x 11 image or on a rag of 3 x 3 blocks
+        struct optimal_cut_test_tree {
+            std::string name;
+            tree t;
+            array_1d<index_t> vertex_map; // {} if the tree leaves are the base vertices
+            index_t num_elements;
+        };
+
+        std::vector<optimal_cut_test_tree> make_optimal_cut_test_trees() {
+            hg_test::random_seed(15);
+            std::vector<optimal_cut_test_tree> trees;
+            const index_t height = 10;
+            const index_t width = 11;
+            const index_t n = height * width;
+            auto g = get_4_adjacency_graph({height, width});
+
+            array_1d<double> random_weights = hg_test::random_uniform<double>({num_edges(g)});
+            trees.push_back({"bpt random", bpt_canonical(g, random_weights).tree, {}, n});
+
+            // smooth image with many equal weights
+            array_1d<double> smooth_weights = hg::empty<double>({num_edges(g)});
+            auto smooth = [width](index_t v) {
+                return std::round(4 * std::sin((double) (v / width) / 3) + 4 * std::cos((double) (v % width) / 4));
+            };
+            for (auto e: edge_iterator(g)) {
+                smooth_weights(index(e, g)) = std::abs(smooth(source(e, g)) - smooth(target(e, g)));
+            }
+            trees.push_back({"bpt smooth", bpt_canonical(g, smooth_weights).tree, {}, n});
+
+            // ramp: chaining tree, of depth n - 1
+            array_1d<double> ramp_weights = hg::empty<double>({num_edges(g)});
+            for (auto e: edge_iterator(g)) {
+                ramp_weights(index(e, g)) = (double) (std::max)(source(e, g), target(e, g));
+            }
+            auto ramp = bpt_canonical(g, ramp_weights).tree;
+            REQUIRE(parent(0, ramp) == parent(1, ramp));
+            trees.push_back({"bpt ramp", ramp, {}, n});
+
+            auto blocks = array_1d<index_t>::from_shape({(size_t) n});
+            for (index_t i = 0; i < n; i++) {
+                blocks(i) = (i / width / 3) * 4 + (i % width) / 3;
+            }
+            auto rag = make_region_adjacency_graph_from_labelisation(g, blocks);
+            auto rag_bpt = bpt_canonical(rag.rag, hg_test::random_uniform<double>({num_edges(rag.rag)})).tree;
+            trees.push_back({"rag bpt", rag_bpt, rag.vertex_map, n});
+            // the region of the first base vertex is mapped to another region: leaf without base vertex
+            array_1d<index_t> unmapped = rag.vertex_map;
+            const index_t empty_region = unmapped(0);
+            const index_t other_region = unmapped(n - 1);
+            for (auto &v: unmapped) {
+                if (v == empty_region) {
+                    v = other_region;
+                }
+            }
+            trees.push_back({"rag bpt unmapped region", rag_bpt, unmapped, n});
+            return trees;
+        }
+
+        template<typename assesser_t>
+        auto straightened_altitudes_all_flags(const assesser_t &assesser) {
+            return std::vector<array_1d<double>>{assesser.straightened_altitudes(false, false),
+                                                 assesser.straightened_altitudes(false, true),
+                                                 assesser.straightened_altitudes(true, false),
+                                                 assesser.straightened_altitudes(true, true)};
+        }
+
+        // perfect binary tree with 2^depth leaves
+        tree perfect_binary_tree(index_t depth) {
+            const index_t nl = (index_t) 1 << depth;
+            const index_t num_nodes = 2 * nl - 1;
+            auto parents = array_1d<index_t>::from_shape({(size_t) num_nodes});
+            index_t level_start = 0;
+            for (index_t level_size = nl; level_size > 1; level_size /= 2) {
+                for (index_t j = 0; j < level_size; j++) {
+                    parents(level_start + j) = level_start + level_size + j / 2;
+                }
+                level_start += level_size;
+            }
+            parents(num_nodes - 1) = num_nodes - 1;
+            return tree(parents);
+        }
+    }
+
+    TEST_CASE("fragmentation curve optimal cut, comparison with the dense algorithm", "[fragmentation_curve]") {
+        for (const auto &tt: make_optimal_cut_test_trees()) {
+            for (const auto &labels: make_test_labels(tt.num_elements)) {
+                for (size_t max_regions: {1, 2, 5, 200}) {
+                    for (auto measure: {optimal_cut_measure::BCE, optimal_cut_measure::DHamming,
+                                        optimal_cut_measure::DCovering}) {
+                        INFO(tt.name << ", max_regions " << max_regions << ", measure " << (int) measure);
+                        reference_optimal_cut ref(tt.t, labels, measure, tt.vertex_map, max_regions);
+                        assesser_fragmentation_optimal_cut res(tt.t, labels, measure, tt.vertex_map, max_regions);
+                        auto c_ref = ref.fragmentation_curve();
+                        auto c_res = res.fragmentation_curve();
+                        REQUIRE(c_res.num_regions() == c_ref.num_regions());
+                        REQUIRE(bit_equal(c_res.scores(), c_ref.scores()));
+                        REQUIRE(c_res.num_regions_ground_truth() == c_ref.num_regions_ground_truth());
+                        REQUIRE(res.optimal_number_of_regions() == ref.optimal_number_of_regions());
+                        REQUIRE(bit_equal(array_1d<double>{res.optimal_score()},
+                                          array_1d<double>{ref.optimal_score()}));
+                        REQUIRE(res.optimal_partition() == ref.optimal_partition());
+                        for (size_t k = 1; k <= (size_t) c_ref.scores().size(); k++) {
+                            REQUIRE(res.optimal_partition(k) == ref.optimal_partition(k));
+                        }
+                        auto alt_res = straightened_altitudes_all_flags(res);
+                        auto alt_ref = straightened_altitudes_all_flags(ref);
+                        for (size_t f = 0; f < alt_ref.size(); f++) {
+                            REQUIRE(bit_equal(alt_res[f], alt_ref[f]));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    TEST_CASE("fragmentation curve optimal cut, leaf without base vertex", "[fragmentation_curve]") {
+        // leaves 0, 1, 2, 3; nodes 4 = {0, 1}, 5 = {2, 3}, root 6; no base vertex is mapped to the leaf 2
+        tree t(array_1d<index_t>{4, 4, 5, 5, 6, 6, 6});
+        array_1d<index_t> vertex_map{0, 0, 1, 3, 3};
+        array_1d<int> ground_truth{0, 0, 1, 1, 1};
+        // node terms (BCE, DHamming, DCovering): leaf 0: (2, 2, 2), leaf 1: (1/3, 1, 1/3), leaf 2: (0, 0, 0),
+        // leaf 3: (4/3, 2, 4/3), node 4: (5/3, 2, 2), node 5: (4/3, 2, 4/3), root: (13/5, 3, 3)
+        auto check = [&](optimal_cut_measure measure, const array_1d<double> &expected, size_t optimal_k) {
+            assesser_fragmentation_optimal_cut res(t, ground_truth, measure, vertex_map);
+            reference_optimal_cut ref(t, ground_truth, measure, vertex_map);
+            auto curve = res.fragmentation_curve();
+            REQUIRE(curve.num_regions() == array_1d<double>{1, 2, 3, 4});
+            for (auto s: curve.scores()) {
+                REQUIRE(std::isfinite(s));
+            }
+            REQUIRE(hg::allclose(curve.scores(), hg_test::divided(expected, 4.0), 1e-15));
+            REQUIRE(bit_equal(curve.scores(), ref.fragmentation_curve().scores()));
+            REQUIRE((size_t) res.optimal_number_of_regions() == optimal_k);
+            REQUIRE(std::isfinite(res.optimal_score()));
+            for (const auto &alt: straightened_altitudes_all_flags(res)) {
+                for (auto a: alt) {
+                    REQUIRE(std::isfinite(a));
+                }
+            }
+        };
+        check(optimal_cut_measure::BCE, {13.0 / 5, 3, 11.0 / 3, 11.0 / 3}, 3);
+        check(optimal_cut_measure::DHamming, {3, 4, 5, 5}, 3);
+        check(optimal_cut_measure::DCovering, {3, 10.0 / 3, 11.0 / 3, 11.0 / 3}, 3);
+    }
+
+    TEST_CASE("fragmentation curve optimal cut, one label per leaf", "[fragmentation_curve]") {
+        const index_t depth = 16;
+        const index_t nl = (index_t) 1 << depth;
+        tree t = perfect_binary_tree(depth);
+        array_1d<int64_t> labels = hg::arange<int64_t>(nl);
+        const size_t max_regions = 100;
+
+        // every node has a term of 1: the best cut with r regions has a score of r / nl
+        array_1d<double> ref_num_regions = hg::arange<double>(1, (double) max_regions + 1);
+        auto expected = hg_test::divided(ref_num_regions, (double) nl);
+        for (auto measure: {optimal_cut_measure::BCE, optimal_cut_measure::DHamming, optimal_cut_measure::DCovering}) {
+            assesser_fragmentation_optimal_cut assesser(t, labels, measure, {}, max_regions);
+            auto res = assesser.fragmentation_curve();
+            REQUIRE(res.num_regions_ground_truth() == (size_t) nl);
+            REQUIRE(res.num_regions() == ref_num_regions);
+            if (measure == optimal_cut_measure::DHamming) {
+                REQUIRE(res.scores() == expected);
+            } else {
+                REQUIRE(hg::allclose(res.scores(), expected, 1e-12));
+            }
+        }
+    }
+
+    TEST_CASE("fragmentation curve optimal cut, non binary trees", "[fragmentation_curve]") {
+        using Catch::Matchers::ContainsSubstring;
+        const std::string message = "Only binary trees are supported.";
+        tree t(array_1d<index_t>{5, 5, 6, 6, 6, 7, 7, 7});
+        array_1d<int> ground_truth{0, 0, 1, 1, 1};
+        for (auto measure: {optimal_cut_measure::BCE, optimal_cut_measure::DHamming, optimal_cut_measure::DCovering}) {
+            REQUIRE_THROWS_WITH(assesser_fragmentation_optimal_cut(t, ground_truth, measure),
+                                ContainsSubstring(message));
+        }
+
+        // a chain of 2^14 leaves with one label per leaf below a root with three children: the tree is
+        // rejected before the node scores are computed
+        const index_t nl = (index_t) 1 << 14;
+        auto parents = array_1d<index_t>::from_shape({(size_t) (2 * nl - 2)});
+        const index_t root_node = 2 * nl - 3;
+        parents(0) = nl;
+        for (index_t j = 1; j < nl - 2; j++) {
+            parents(j) = nl + j - 1;
+            parents(nl + j - 1) = nl + j;
+        }
+        parents(nl - 2) = root_node;
+        parents(nl - 1) = root_node;
+        parents(root_node) = root_node;
+        tree chain(parents);
+        chain.compute_children();
+        REQUIRE(num_children(root_node, chain) == 3);
+        array_1d<int64_t> labels = hg::arange<int64_t>(nl);
+        REQUIRE_THROWS_WITH(assesser_fragmentation_optimal_cut(chain, labels, optimal_cut_measure::BCE),
+                            ContainsSubstring(message));
     }
 }
