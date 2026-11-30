@@ -83,8 +83,11 @@ def make_assesser_fragmentation_optimal_cut(tree,
     If the hierarchy is built on a region adjacency graph, a region that contains no vertex of the base graph has a
     score of 0 for every measure.
 
-    Memory usage is linear in the size of the hierarchy and of the base graph, whatever the number of ground-truth
-    regions. Computation time grows with the number of distinct ground-truth labels found in each node of the
+    The scores of the nodes of the hierarchy are computed with memory linear in the size of the hierarchy and of
+    the base graph, whatever the number of ground-truth regions. The optimal cut search stores, for each node of the
+    hierarchy, its best cuts with up to :attr:`max_regions` regions (or up to the number of leaves below the node if it
+    is smaller): its memory usage grows with :attr:`max_regions` and is largest on unbalanced hierarchies.
+    Computation time grows with the number of distinct ground-truth labels found in each node of the
     hierarchy: ground truths with many small regions (for example one region per vertex) on deep or unbalanced
     hierarchies can take much longer than ground truths with a few large regions.
 

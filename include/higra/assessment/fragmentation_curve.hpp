@@ -365,9 +365,12 @@ namespace hg {
          * If the tree is built on a region adjacency graph, a region that contains no vertex of the base graph
          * has a score of 0 for every measure.
          *
-         * Memory usage is linear in the number of tree nodes and base graph vertices. Computation time is
-         * proportional to the sum, over the tree nodes, of the number of distinct ground-truth labels in each
-         * node, plus the cost of the optimal cut search, which grows with max_regions.
+         * The node scores are computed with memory linear in the number of tree nodes and base graph vertices,
+         * whatever the number of ground-truth regions. The optimal cut search stores, for each tree node, the
+         * best cuts of the node with up to min(max_regions, number of leaves below the node) regions: its memory
+         * usage grows with max_regions and is largest on unbalanced trees. Computation time is proportional to
+         * the sum, over the tree nodes, of the number of distinct ground-truth labels in each node, plus the cost
+         * of the optimal cut search, which grows with max_regions.
          *
          * @tparam tree_t tree type
          * @tparam T type of labels

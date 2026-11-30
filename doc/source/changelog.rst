@@ -78,8 +78,10 @@ Unreleased
   positions with values.
 
 - :func:`~higra.assess_fragmentation_horizontal_cut`, :func:`~higra.assess_fragmentation_optimal_cut` and
-  :func:`~higra.make_assesser_fragmentation_optimal_cut` use memory linear in the size of the hierarchy and of the
-  base graph, instead of memory proportional to the number of tree nodes times the number of ground-truth regions.
+  :func:`~higra.make_assesser_fragmentation_optimal_cut` compute the region scores with memory linear in the size of
+  the hierarchy and of the base graph, instead of memory proportional to the number of tree nodes times the number of
+  ground-truth regions. The memory used by the optimal cut search of the last two functions still grows with
+  ``max_regions``.
   Ground truths with many regions, such as one region per vertex, are supported; they previously raised
   ``MemoryError``. These functions are also faster with few ground-truth regions, especially
   :func:`~higra.assess_fragmentation_horizontal_cut`.
