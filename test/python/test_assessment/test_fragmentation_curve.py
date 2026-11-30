@@ -386,6 +386,23 @@ class TestFragmentationCurve(unittest.TestCase):
             # optimal cut: leaves 0 and 1, and node 5
             self.assertTrue(np.all(assesser.optimal_partition() == (0, 1, 5, 5)))
 
+    def test_fragmentation_curves_subtree_without_vertex(self):
+        # perfect binary tree on 8 regions; no vertex is mapped to the regions 4 to 7 (nodes 10, 11 and 13)
+        tree = hg.Tree((8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 14))
+        altitudes = np.asarray((0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7), dtype=np.float64)
+        vertex_map = np.asarray((0, 0, 1, 2, 3, 3), dtype=np.int64)
+        ground_truth = np.asarray((0, 0, 1, 1, 2, 2), dtype=np.int64)
+        for measure in (hg.OptimalCutMeasure.BCE, hg.OptimalCutMeasure.DHamming, hg.OptimalCutMeasure.DCovering):
+            assesser = hg.make_assesser_fragmentation_optimal_cut(tree, ground_truth, measure, vertex_map=vertex_map)
+            curve = assesser.fragmentation_curve()
+            self.assertTrue(np.all(np.isfinite(curve.scores())))
+            self.assertTrue(np.all(curve.num_regions() == np.arange(1, 9)))
+            self.assertTrue(np.isfinite(assesser.optimal_score()))
+        for measure in (hg.PartitionMeasure.BCE, hg.PartitionMeasure.DHamming, hg.PartitionMeasure.DCovering):
+            curve = hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, measure,
+                                                           vertex_map=vertex_map)
+            self.assertTrue(np.all(np.isfinite(curve.scores())))
+
     def test_fragmentation_curves_vertex_map_values(self):
         g = hg.get_4_adjacency_graph((2, 4))
         rag = hg.make_region_adjacency_graph_from_labelisation(g, np.asarray((0, 0, 1, 1, 2, 2, 3, 3)))

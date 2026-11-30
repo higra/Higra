@@ -462,6 +462,48 @@ namespace test_fragmentation_curve {
     }
 
     namespace {
+        // Copy of the vertex map in which no base vertex is mapped to the leaves of an internal subtree with at
+        // least 3 leaves (the largest one with at most half of the leaves), so that internal nodes contain no base
+        // vertex: the base vertices of these leaves are mapped to the first leaf outside of the subtree.
+        template<typename tree_t>
+        array_1d<index_t> unmap_subtree(const tree_t &t, const array_1d<index_t> &vertex_map) {
+            const index_t nl = (index_t) num_leaves(t);
+            std::vector<index_t> leaf_count(num_vertices(t), 0);
+            for (index_t i = 0; i < nl; i++) {
+                leaf_count[i] = 1;
+            }
+            for (index_t i = 0; i < (index_t) root(t); i++) {
+                leaf_count[parent(i, t)] += leaf_count[i];
+            }
+            index_t subtree = invalid_index;
+            for (index_t i = nl; i < (index_t) num_vertices(t); i++) {
+                if (leaf_count[i] <= nl / 2 && (subtree == invalid_index || leaf_count[i] > leaf_count[subtree])) {
+                    subtree = i;
+                }
+            }
+            REQUIRE(subtree != invalid_index);
+            REQUIRE(leaf_count[subtree] >= 3);
+            auto in_subtree = [&](index_t leaf) {
+                while (leaf < subtree) {
+                    leaf = parent(leaf, t);
+                }
+                return leaf == subtree;
+            };
+            index_t target = 0;
+            while (in_subtree(target)) {
+                target++;
+            }
+            array_1d<index_t> res = vertex_map;
+            for (auto &v: res) {
+                if (in_subtree(v)) {
+                    v = target;
+                }
+            }
+            return res;
+        }
+    }
+
+    namespace {
         // Horizontal-cut fragmentation curve computed with the dense node x label matrix of the card intersections
         // of the tree nodes with the ground-truth regions, each cut being scored on its rows.
         template<typename tree_t, typename T1, typename T2, typename scorer_t>
@@ -603,6 +645,8 @@ namespace test_fragmentation_curve {
                 }
             }
             trees.push_back({"rag bpt unmapped region", rag_bpt.tree, rag_bpt.altitudes, unmapped, n});
+            trees.push_back({"rag bpt unmapped subtree", rag_bpt.tree, rag_bpt.altitudes,
+                             unmap_subtree(rag_bpt.tree, rag.vertex_map), n});
 
             // flat root with 60 children: single leaves, single-child nodes and small binary subtrees
             {
@@ -1053,6 +1097,7 @@ namespace test_fragmentation_curve {
                 }
             }
             trees.push_back({"rag bpt unmapped region", rag_bpt, unmapped, n});
+            trees.push_back({"rag bpt unmapped subtree", rag_bpt, unmap_subtree(rag_bpt, rag.vertex_map), n});
             return trees;
         }
 

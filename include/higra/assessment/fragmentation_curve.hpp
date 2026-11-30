@@ -125,8 +125,12 @@ namespace hg {
 
             void set_storage(std::vector<label_count> &&s) {
                 storage = std::move(s);
-                b = storage.data();
-                e = b + storage.size();
+                if (storage.empty()) {
+                    b = e = nullptr;
+                } else {
+                    b = storage.data();
+                    e = b + storage.size();
+                }
             }
 
             void release() {
@@ -140,6 +144,13 @@ namespace hg {
          */
         inline std::vector<label_count> merge_two_rows(const label_count *b1, const label_count *e1,
                                                        const label_count *b2, const label_count *e2) {
+            // empty rows may be represented by null pointers: no arithmetic on them
+            if (b1 == e1) {
+                return (b2 == e2) ? std::vector<label_count>() : std::vector<label_count>(b2, e2);
+            }
+            if (b2 == e2) {
+                return std::vector<label_count>(b1, e1);
+            }
             std::vector<label_count> res;
             res.reserve((e1 - b1) + (e2 - b2));
             while (b1 != e1 && b2 != e2) {
