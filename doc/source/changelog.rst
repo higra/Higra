@@ -77,13 +77,64 @@ Unreleased
   ``RuntimeError`` with ``argmin`` and ``argmax``: these functions accumulate their own results, which mixed
   positions with values.
 
-- :func:`~higra.assess_partition`, :func:`~higra.assess_fragmentation_horizontal_cut`,
-  :func:`~higra.assess_fragmentation_optimal_cut`, :func:`~higra.make_assesser_fragmentation_optimal_cut` and
-  :func:`~higra.dendrogram_purity` use memory proportional to the number of distinct labels instead of the largest
-  label value. Labels do not need to be contiguous: large label values, such as node indices, previously raised
-  ``MemoryError``.
+- :func:`~higra.assess_fragmentation_horizontal_cut`, :func:`~higra.assess_fragmentation_optimal_cut` and
+  :func:`~higra.make_assesser_fragmentation_optimal_cut` compute the region scores with memory linear in the size of
+  the hierarchy and of the base graph, instead of memory proportional to the number of tree nodes times the number of
+  ground-truth regions. The memory used by the optimal cut search of the last two functions still grows with
+  ``max_regions``.
+  Ground truths with many regions, such as one region per vertex, are supported; they previously raised
+  ``MemoryError``. These functions are also faster with few ground-truth regions, especially
+  :func:`~higra.assess_fragmentation_horizontal_cut`.
 
-- The same functions raise an error when a label is negative: ``RuntimeError``, or ``ValueError`` for
+- Fix the BCE scores of :func:`~higra.assess_fragmentation_optimal_cut` and
+  :func:`~higra.make_assesser_fragmentation_optimal_cut` for a hierarchy built on a region adjacency graph in which a
+  region contains no vertex of the base graph: the score of this region was NaN, which could give wrong optimal
+  cuts. Such a region now contributes 0, as with the other measures and with
+  :func:`~higra.assess_fragmentation_horizontal_cut`.
+
+- Fix :meth:`~higra.AssesserFragmentationOptimalCut.optimal_partition` with a number of regions larger than the
+  maximum number of regions explored by the assesser (the smallest of ``max_regions`` and the number of leaves of the
+  tree): it read invalid memory and could crash. It now raises ``RuntimeError``.
+
+- Fix :func:`~higra.assess_fragmentation_horizontal_cut`, :func:`~higra.assess_fragmentation_optimal_cut` and
+  :func:`~higra.make_assesser_fragmentation_optimal_cut` with an explicit ``vertex_map`` containing a value that is
+  not a leaf index of the tree: the scores were wrong, or memory was corrupted. They now raise ``RuntimeError``.
+
+- The label arguments of :func:`~higra.assess_partition`, :func:`~higra.assess_fragmentation_horizontal_cut`,
+  :func:`~higra.assess_fragmentation_optimal_cut`, :func:`~higra.make_assesser_fragmentation_optimal_cut` and of the
+  :class:`~higra.AssesserFragmentationOptimalCut` constructor are converted to ``int64``. Any integer dtype is accepted
+  as before, including ``uint64`` labels larger than the largest ``int64`` value. Visible differences:
+
+  - floating-point labels are accepted if all their values are integers, and are converted exactly; they were
+    previously converted to ``int8``, which changed values outside of the ``int8`` range and truncated non-integral
+    values. Non-integral, infinite or NaN values raise ``ValueError``, and complex labels raise ``TypeError``;
+  - :func:`~higra.assess_fragmentation_horizontal_cut` accepts Python lists of labels.
+
+- Fix floating-point labels given to :func:`~higra.make_region_adjacency_graph_from_labelisation`,
+  :func:`~higra.labelisation_2_graph_cut`, :func:`~higra.align_hierarchies` and
+  :func:`~higra.project_fine_to_coarse_labelisation`: they were converted to ``int8``, so that distinct labels
+  outside of the ``int8`` range could be merged. They are now accepted if all their values are integers, and are
+  converted exactly; other values raise ``ValueError``, and complex labels raise ``TypeError``. Floating-point markers
+  given to :func:`~higra.binary_labelisation_from_markers` follow the documented rule: every non-zero value belongs to
+  the marker (values such as 0.5 or 256 were previously ignored).
+
+- Fix ``HierarchyAligner.from_labelisation`` and the array versions of :meth:`~higra.EmbeddingGrid2d.contains`,
+  :meth:`~higra.EmbeddingGrid2d.lin2grid` and :meth:`~higra.EmbeddingGrid2d.grid2lin` (and the same methods of the
+  other grid embeddings) with arrays of a type without a dedicated overload, such as floating-point arrays, or
+  unsigned arrays for the embeddings: they were converted to ``int8``, which changed values outside of the ``int8``
+  range. They are now converted to ``int64``.
+
+- :func:`~higra.assess_fragmentation_horizontal_cut` keeps the values of the altitudes: ``float16`` and
+  ``longdouble`` altitudes and Python lists of floats were previously truncated to integers, which usually gave a
+  single cut. Complex altitudes raise ``TypeError``.
+
+- :func:`~higra.assess_partition` and :func:`~higra.dendrogram_purity` use memory proportional to the number of
+  distinct labels instead of the largest label value. Labels do not need to be contiguous in these functions and in
+  the fragmentation curve functions (:func:`~higra.assess_fragmentation_horizontal_cut`,
+  :func:`~higra.assess_fragmentation_optimal_cut` and :func:`~higra.make_assesser_fragmentation_optimal_cut`):
+  large label values, such as node indices, previously raised ``MemoryError``.
+
+- These five functions raise an error when a label is negative: ``RuntimeError``, or ``ValueError`` for
   :func:`~higra.dendrogram_purity`. Negative labels previously caused out of bounds accesses; in
   :func:`~higra.dendrogram_purity`, the label -1 was counted as the largest label, which gave a wrong score.
 

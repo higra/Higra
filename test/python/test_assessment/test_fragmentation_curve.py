@@ -127,6 +127,54 @@ class TestFragmentationCurve(unittest.TestCase):
             self.assertTrue(np.all(res.num_regions() == ref_k[:3]))
             self.assertTrue(np.allclose(res.scores() * tree.num_leaves(), scores[:3], rtol=1e-14))
 
+    def test_horizontal_cut_altitude_types(self):
+        tree = hg.Tree((11, 11, 11, 12, 12, 16, 13, 13, 13, 14, 14, 17, 16, 15, 15, 18, 17, 18, 18))
+        # altitudes are not sorted by node index
+        altitudes = np.asarray((0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 3, 1, 2, 3), dtype=np.int64)
+        ground_truth = np.asarray((0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2), dtype=np.int64)
+
+        tree_rag = hg.Tree((9, 9, 9, 10, 10, 13, 12, 11, 11, 14, 13, 12, 15, 14, 15, 15))
+        altitudes_rag = np.asarray((0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 3, 1, 2, 3), dtype=np.int64)
+        vertex_map = np.asarray((0, 1, 2, 3, 4, 5, 6, 6, 6, 7, 8), dtype=np.int64)
+
+        def check(t, alt, ref_alt, vmap=None):
+            for measure in (hg.PartitionMeasure.BCE, hg.PartitionMeasure.DHamming, hg.PartitionMeasure.DCovering):
+                ref = hg.assess_fragmentation_horizontal_cut(t, ref_alt, ground_truth, measure, vertex_map=vmap)
+                res = hg.assess_fragmentation_horizontal_cut(t, alt, ground_truth, measure, vertex_map=vmap)
+                self.assertTrue(np.all(res.scores() == ref.scores()))
+                self.assertTrue(np.all(res.num_regions() == ref.num_regions()))
+                self.assertTrue(res.num_regions_ground_truth() == ref.num_regions_ground_truth())
+
+        dtypes = (np.int8, np.uint8, np.int16, np.uint16, np.int32, np.uint32, np.int64, np.uint64,
+                  np.float16, np.float32, np.float64, np.longdouble, '>i8', '>u4', '>f8')
+        for t, alt, vmap in ((tree, altitudes, None), (tree_rag, altitudes_rag, vertex_map)):
+            for dtype in dtypes:
+                check(t, alt.astype(dtype), alt, vmap)
+            check(t, alt.tolist(), alt, vmap)
+            check(t, alt.astype(np.float64).tolist(), alt, vmap)
+            check(t, alt > 1, (alt > 1).astype(np.int64), vmap)
+            # non-integral altitudes
+            check(t, (alt * 0.25).astype(np.float32), alt, vmap)
+
+        # distinct int64 altitudes that are equal once converted to float64 (spacing 4 above 2^54)
+        big = np.where(altitudes > 0, altitudes + 2 ** 54, 0).astype(np.int64)
+        self.assertTrue(np.unique(big.astype(np.float64)).size < np.unique(big).size)
+        check(tree, big, altitudes)
+        curve = hg.assess_fragmentation_horizontal_cut(tree, big, ground_truth, hg.PartitionMeasure.BCE)
+        self.assertTrue(np.all(curve.num_regions() == (1, 3, 4, 9)))
+        # unsigned altitudes above the int64 range
+        check(tree, np.where(altitudes > 0, altitudes.astype(np.uint64) + np.uint64(2 ** 63), np.uint64(0)),
+              altitudes)
+
+        for negative in (-altitudes, -altitudes.astype(np.float32), (-altitudes).tolist()):
+            with self.assertRaises(RuntimeError):
+                hg.assess_fragmentation_horizontal_cut(tree, negative, ground_truth, hg.PartitionMeasure.BCE)
+
+        for complex_altitudes in (altitudes.astype(np.complex128), altitudes.astype(np.complex64),
+                                  (altitudes + 0j).tolist()):
+            with self.assertRaises(TypeError):
+                hg.assess_fragmentation_horizontal_cut(tree, complex_altitudes, ground_truth, hg.PartitionMeasure.BCE)
+
     def test_assess_fragmentation_curve_all_measures_optimal_cut_non_contiguous_labels(self):
         t = hg.Tree((8, 8, 9, 9, 10, 10, 11, 13, 12, 12, 11, 13, 14, 14, 14))
         # label 2 is not used
@@ -163,6 +211,15 @@ class TestFragmentationCurve(unittest.TestCase):
                                                               max_regions=1)
         self.assertTrue(assesser.optimal_number_of_regions() == 1)
         self.assertTrue(np.isclose(assesser.optimal_score(), 2.75 / 8))
+        self.assertTrue(np.all(assesser.optimal_partition(1) == assesser.optimal_partition(1)[0]))
+        with self.assertRaises(RuntimeError):
+            assesser.optimal_partition(2)
+
+        # the number of explored regions is limited by the number of leaves
+        assesser = hg.make_assesser_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE)
+        self.assertTrue(np.unique(assesser.optimal_partition(8)).size == 8)
+        with self.assertRaises(RuntimeError):
+            assesser.optimal_partition(9)
 
     def test_horizontal_cut_max_regions_zero(self):
         tree = hg.Tree((11, 11, 11, 12, 12, 16, 13, 13, 13, 14, 14, 17, 16, 15, 15, 18, 17, 18, 18))
@@ -232,6 +289,146 @@ class TestFragmentationCurve(unittest.TestCase):
                     self.assertTrue(np.all(res.scores() == ref.scores()))
                     self.assertTrue(np.all(res.num_regions() == ref.num_regions()))
 
+    def test_fragmentation_curves_label_types(self):
+        tree = hg.Tree((8, 8, 9, 9, 10, 10, 11, 13, 12, 12, 11, 13, 14, 14, 14))
+        altitudes = np.asarray((0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 3, 4, 5), dtype=np.float64)
+        ground_truth = np.asarray((0, 0, 3, 3, 3, 1, 1, 1), dtype=np.int64)
+        bool_ground_truth = ground_truth == 3
+
+        def inputs(labels):
+            for dtype in (np.int8, np.uint8, np.int16, np.uint16, np.int32, np.uint32, np.int64, np.uint64,
+                          np.float32, np.float64):
+                yield labels.astype(dtype)
+            yield labels.tolist()
+
+        for labels in (ground_truth, bool_ground_truth):
+            reference = labels.astype(np.int64)
+            for measure in (hg.PartitionMeasure.BCE, hg.PartitionMeasure.DHamming, hg.PartitionMeasure.DCovering):
+                ref = hg.assess_fragmentation_horizontal_cut(tree, altitudes, reference, measure)
+                for other in list(inputs(labels)) + [labels]:
+                    res = hg.assess_fragmentation_horizontal_cut(tree, altitudes, other, measure)
+                    self.assertTrue(np.all(res.scores() == ref.scores()))
+                    self.assertTrue(np.all(res.num_regions() == ref.num_regions()))
+                    self.assertTrue(res.num_regions_ground_truth() == ref.num_regions_ground_truth())
+
+            for measure in (hg.OptimalCutMeasure.BCE, hg.OptimalCutMeasure.DHamming, hg.OptimalCutMeasure.DCovering):
+                ref = hg.make_assesser_fragmentation_optimal_cut(tree, reference, measure)
+                for other in list(inputs(labels)) + [labels]:
+                    res = hg.make_assesser_fragmentation_optimal_cut(tree, other, measure)
+                    self.assertTrue(np.all(res.fragmentation_curve().scores() == ref.fragmentation_curve().scores()))
+                    self.assertTrue(np.all(res.optimal_partition() == ref.optimal_partition()))
+                    curve = hg.assess_fragmentation_optimal_cut(tree, other, measure)
+                    self.assertTrue(np.all(curve.scores() == ref.fragmentation_curve().scores()))
+                    res = hg.AssesserFragmentationOptimalCut(tree, other, measure)
+                    self.assertTrue(np.all(res.fragmentation_curve().scores() == ref.fragmentation_curve().scores()))
+                    res = hg.AssesserFragmentationOptimalCut(tree, ground_truth=other, optimal_cut_measure=measure)
+                    self.assertTrue(np.all(res.fragmentation_curve().scores() == ref.fragmentation_curve().scores()))
+
+    def test_horizontal_cut_one_label_per_vertex(self):
+        shape = (512, 512)
+        g = hg.get_4_adjacency_graph(shape)
+        edge_weights = np.random.default_rng(1).random(g.num_edges())
+        tree, altitudes = hg.bpt_canonical(g, edge_weights)
+        num_vertices = shape[0] * shape[1]
+        ground_truth = np.arange(num_vertices, dtype=np.int64)
+
+        for measure in (hg.PartitionMeasure.BCE, hg.PartitionMeasure.DHamming, hg.PartitionMeasure.DCovering):
+            curve = hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, measure)
+            num_regions = curve.num_regions()
+            scores = curve.scores()
+            self.assertTrue(curve.num_regions_ground_truth() == num_vertices)
+            self.assertTrue(num_regions.size > 0)
+            self.assertTrue(np.all(np.isfinite(scores)))
+            self.assertTrue(np.all((scores >= 0) & (scores <= 1)))
+            # with one ground-truth region per vertex, every measure equals num_regions / num_vertices
+            if measure == hg.PartitionMeasure.DHamming:
+                self.assertTrue(np.all(scores == num_regions / num_vertices))
+            else:
+                self.assertTrue(np.allclose(scores, num_regions / num_vertices, rtol=1e-9, atol=0))
+
+    def test_optimal_cut_one_label_per_vertex(self):
+        shape = (128, 128)
+        g = hg.get_4_adjacency_graph(shape)
+        edge_weights = np.random.default_rng(1).random(g.num_edges())
+        tree, _ = hg.bpt_canonical(g, edge_weights)
+        num_vertices = shape[0] * shape[1]
+        ground_truth = np.arange(num_vertices, dtype=np.int64)
+        max_regions = 50
+
+        for measure in (hg.OptimalCutMeasure.BCE, hg.OptimalCutMeasure.DHamming, hg.OptimalCutMeasure.DCovering):
+            curve = hg.assess_fragmentation_optimal_cut(tree, ground_truth, measure, max_regions=max_regions)
+            num_regions = curve.num_regions()
+            scores = curve.scores()
+            self.assertTrue(curve.num_regions_ground_truth() == num_vertices)
+            self.assertTrue(np.all(num_regions == np.arange(1, max_regions + 1)))
+            # with one ground-truth region per vertex, every node has a score of 1 for every measure
+            if measure == hg.OptimalCutMeasure.DHamming:
+                self.assertTrue(np.all(scores == num_regions / num_vertices))
+            else:
+                self.assertTrue(np.allclose(scores, num_regions / num_vertices, rtol=1e-9, atol=0))
+
+    def test_optimal_cut_region_without_vertex(self):
+        # tree on 4 regions; no vertex is mapped to the region 2
+        tree = hg.Tree((4, 4, 5, 5, 6, 6, 6))
+        vertex_map = np.asarray((0, 0, 1, 3, 3), dtype=np.int64)
+        ground_truth = np.asarray((0, 0, 1, 1, 1), dtype=np.int64)
+        expected = {hg.OptimalCutMeasure.BCE: (13 / 5, 3, 11 / 3, 11 / 3),
+                    hg.OptimalCutMeasure.DHamming: (3, 4, 5, 5),
+                    hg.OptimalCutMeasure.DCovering: (3, 10 / 3, 11 / 3, 11 / 3)}
+        for measure, scores in expected.items():
+            assesser = hg.make_assesser_fragmentation_optimal_cut(tree, ground_truth, measure, vertex_map=vertex_map)
+            curve = assesser.fragmentation_curve()
+            self.assertTrue(np.all(curve.num_regions() == (1, 2, 3, 4)))
+            self.assertTrue(np.all(np.isfinite(curve.scores())))
+            self.assertTrue(np.allclose(curve.scores(), np.asarray(scores) / 4))
+            self.assertTrue(assesser.optimal_number_of_regions() == 3)
+            self.assertTrue(np.isfinite(assesser.optimal_score()))
+            # optimal cut: leaves 0 and 1, and node 5
+            self.assertTrue(np.all(assesser.optimal_partition() == (0, 1, 5, 5)))
+
+    def test_fragmentation_curves_subtree_without_vertex(self):
+        # perfect binary tree on 8 regions; no vertex is mapped to the regions 4 to 7 (nodes 10, 11 and 13)
+        tree = hg.Tree((8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 14))
+        altitudes = np.asarray((0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7), dtype=np.float64)
+        vertex_map = np.asarray((0, 0, 1, 2, 3, 3), dtype=np.int64)
+        ground_truth = np.asarray((0, 0, 1, 1, 2, 2), dtype=np.int64)
+        for measure in (hg.OptimalCutMeasure.BCE, hg.OptimalCutMeasure.DHamming, hg.OptimalCutMeasure.DCovering):
+            assesser = hg.make_assesser_fragmentation_optimal_cut(tree, ground_truth, measure, vertex_map=vertex_map)
+            curve = assesser.fragmentation_curve()
+            self.assertTrue(np.all(np.isfinite(curve.scores())))
+            self.assertTrue(np.all(curve.num_regions() == np.arange(1, 9)))
+            self.assertTrue(np.isfinite(assesser.optimal_score()))
+        for measure in (hg.PartitionMeasure.BCE, hg.PartitionMeasure.DHamming, hg.PartitionMeasure.DCovering):
+            curve = hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, measure,
+                                                           vertex_map=vertex_map)
+            self.assertTrue(np.all(np.isfinite(curve.scores())))
+
+    def test_fragmentation_curves_vertex_map_values(self):
+        g = hg.get_4_adjacency_graph((2, 4))
+        rag = hg.make_region_adjacency_graph_from_labelisation(g, np.asarray((0, 0, 1, 1, 2, 2, 3, 3)))
+        tree, altitudes = hg.bpt_canonical(rag, np.arange(rag.num_edges(), dtype=np.float64) + 1)
+        ground_truth = np.asarray((0, 0, 0, 1, 1, 1, 1, 2), dtype=np.int64)
+        vertex_map = np.asarray(hg.CptRegionAdjacencyGraph.get_vertex_map(rag), dtype=np.int64)
+
+        # explicit valid vertex map: same results as the vertex map deduced from the rag
+        ref = hg.assess_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE)
+        res = hg.assess_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE, vertex_map=vertex_map)
+        self.assertTrue(np.all(res.scores() == ref.scores()))
+        ref = hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, hg.PartitionMeasure.BCE)
+        res = hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, hg.PartitionMeasure.BCE,
+                                                     vertex_map=vertex_map)
+        self.assertTrue(np.all(res.scores() == ref.scores()))
+
+        for value in (4, 7, 1000, -1):
+            invalid = vertex_map.copy()
+            invalid[7] = value
+            with self.assertRaisesRegex(RuntimeError, "Vertex map values must be leaves of the tree"):
+                hg.make_assesser_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE,
+                                                           vertex_map=invalid)
+            with self.assertRaisesRegex(RuntimeError, "Vertex map values must be leaves of the tree"):
+                hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, hg.PartitionMeasure.BCE,
+                                                       vertex_map=invalid)
+
     def test_fragmentation_curves_empty_inputs(self):
         tree = hg.Tree(np.empty(0, dtype=np.int64))
         altitudes = np.empty(0, dtype=np.float64)
@@ -253,6 +450,54 @@ class TestFragmentationCurve(unittest.TestCase):
             hg.assess_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE)
         with self.assertRaises(RuntimeError):
             hg.make_assesser_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE)
+        with self.assertRaises(RuntimeError):
+            hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth.tolist(), hg.PartitionMeasure.BCE)
+        with self.assertRaises(RuntimeError):
+            hg.make_assesser_fragmentation_optimal_cut(tree, ground_truth.tolist(), hg.OptimalCutMeasure.BCE)
+
+    def test_fragmentation_curves_float_labels(self):
+        tree = hg.Tree((8, 8, 9, 9, 10, 10, 11, 13, 12, 12, 11, 13, 14, 14, 14))
+        altitudes = np.asarray((0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 2, 3, 4, 5), dtype=np.float64)
+        # labels 0 and 256 are distinct (they were merged by a conversion to 8 bits)
+        ground_truth = np.asarray((0, 0, 256, 256, 128, 1, 1, 1), dtype=np.int64)
+        for dtype in (np.float32, np.float64):
+            labels = ground_truth.astype(dtype)
+            ref = hg.assess_fragmentation_horizontal_cut(tree, altitudes, ground_truth, hg.PartitionMeasure.BCE)
+            res = hg.assess_fragmentation_horizontal_cut(tree, altitudes, labels, hg.PartitionMeasure.BCE)
+            self.assertTrue(np.all(res.scores() == ref.scores()))
+            self.assertTrue(res.num_regions_ground_truth() == 4)
+            ref = hg.assess_fragmentation_optimal_cut(tree, ground_truth, hg.OptimalCutMeasure.BCE)
+            res = hg.assess_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
+            self.assertTrue(np.all(res.scores() == ref.scores()))
+            self.assertTrue(res.num_regions_ground_truth() == 4)
+
+        for bad in (0.5, np.nan, np.inf):
+            labels = ground_truth.astype(np.float64)
+            labels[2] = bad
+            with self.assertRaisesRegex(ValueError, "ground_truth"):
+                hg.assess_fragmentation_horizontal_cut(tree, altitudes, labels, hg.PartitionMeasure.BCE)
+            with self.assertRaisesRegex(ValueError, "ground_truth"):
+                hg.make_assesser_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
+            with self.assertRaisesRegex(ValueError, "ground_truth"):
+                hg.assess_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
+        for bad in (0.5, np.nan, np.inf, 2.0 ** 63):
+            labels = ground_truth.astype(np.float64)
+            labels[2] = bad
+            with self.assertRaisesRegex(ValueError, "ground_truth"):
+                hg.AssesserFragmentationOptimalCut(tree, labels, hg.OptimalCutMeasure.BCE)
+        labels = ground_truth.astype(np.complex128)
+        with self.assertRaisesRegex(TypeError, "ground_truth"):
+            hg.assess_fragmentation_horizontal_cut(tree, altitudes, labels, hg.PartitionMeasure.BCE)
+        with self.assertRaisesRegex(TypeError, "ground_truth"):
+            hg.make_assesser_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
+        with self.assertRaisesRegex(TypeError, "ground_truth"):
+            hg.AssesserFragmentationOptimalCut(tree, labels, hg.OptimalCutMeasure.BCE)
+
+        # uint64 labels larger than the largest int64 value
+        labels = ground_truth.astype(np.uint64) + np.uint64(2 ** 63)
+        ref = hg.AssesserFragmentationOptimalCut(tree, ground_truth, hg.OptimalCutMeasure.BCE)
+        res = hg.AssesserFragmentationOptimalCut(tree, labels, hg.OptimalCutMeasure.BCE)
+        self.assertTrue(np.all(res.fragmentation_curve().scores() == ref.fragmentation_curve().scores()))
 
 
 if __name__ == '__main__':

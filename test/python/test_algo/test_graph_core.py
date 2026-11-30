@@ -428,6 +428,18 @@ class TestAlgorithmGraphCore(unittest.TestCase):
                 res.add(e[1])
             self.assertTrue(res == ref[v])
 
+    def test_labelisation_2_graph_cut_float_labels(self):
+        g = hg.get_4_adjacency_graph((1, 4))
+        labels = np.asarray((0, 0, 256, 256), dtype=np.int64)
+        ref = hg.labelisation_2_graph_cut(g, labels)
+        self.assertTrue(np.all(ref == (0, 1, 0)))
+        for dtype in (np.float32, np.float64):
+            self.assertTrue(np.all(hg.labelisation_2_graph_cut(g, labels.astype(dtype)) == ref))
+        with self.assertRaisesRegex(ValueError, "vertex_labels"):
+            hg.labelisation_2_graph_cut(g, np.asarray((0, 0.5, 1, 1)))
+        with self.assertRaisesRegex(TypeError, "vertex_labels"):
+            hg.labelisation_2_graph_cut(g, labels.astype(np.complex128))
+
 
 if __name__ == '__main__':
     unittest.main()

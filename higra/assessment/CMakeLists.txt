@@ -11,7 +11,8 @@
 set(PY_FILES
         __init__.py
         hierarchical_cost.py
-        fragmentation_curve.py)
+        fragmentation_curve.py
+        partition.py)
 
 set(PYMODULE_COMPONENTS ${PYMODULE_COMPONENTS}
         ${CMAKE_CURRENT_SOURCE_DIR}/py_fragmentation_curve.cpp

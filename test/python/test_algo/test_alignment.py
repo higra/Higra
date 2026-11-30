@@ -142,6 +142,37 @@ class TestAlignement(unittest.TestCase):
             res = hg.project_fine_to_coarse_labelisation(fine, coarse, 3, 1)
             self.assertTrue(np.array_equal(res, (0, 0, 0)))
 
+    def test_alignment_float_labels(self):
+        g = hg.get_4_adjacency_graph((1, 5))
+        t = hg.Tree((5, 5, 6, 6, 6, 7, 7, 7))
+        altitudes = np.asarray((0, 0, 0, 0, 0, 1, 2, 3), dtype=np.float64)
+        labels = np.asarray((0, 0, 256, 256, 256), dtype=np.int64)
+        ref = hg.align_hierarchies(g, labels, (t, altitudes))
+        self.assertTrue(np.all(ref == (0, 3, 0, 0)))
+        for dtype in (np.float32, np.float64):
+            self.assertTrue(np.all(hg.align_hierarchies(g, labels.astype(dtype), (t, altitudes)) == ref))
+            # the class method without wrapper converts floating-point labels to int64
+            aligner = hg.HierarchyAligner.from_labelisation(g, labels.astype(dtype))
+            self.assertTrue(np.all(aligner.align_hierarchy(t, altitudes) == ref))
+        with self.assertRaisesRegex(ValueError, "vertex_labels"):
+            hg.align_hierarchies(g, np.asarray((0, 0, 0.5, 1, 1)), (t, altitudes))
+        with self.assertRaisesRegex(TypeError, "vertex_labels"):
+            hg.align_hierarchies(g, labels.astype(np.complex128), (t, altitudes))
+
+        fine = np.asarray((0, 1, 2, 3), dtype=np.int64)
+        coarse = np.asarray((0, 0, 300, 300), dtype=np.int64)
+        ref = hg.project_fine_to_coarse_labelisation(fine, coarse)
+        self.assertTrue(np.all(ref == (0, 0, 300, 300)))
+        for dtype in (np.float32, np.float64):
+            self.assertTrue(np.all(hg.project_fine_to_coarse_labelisation(fine.astype(dtype), coarse) == ref))
+            self.assertTrue(np.all(hg.project_fine_to_coarse_labelisation(fine, coarse.astype(dtype)) == ref))
+        # mixed signed and unsigned labels
+        self.assertTrue(np.all(hg.project_fine_to_coarse_labelisation(fine, coarse.astype(np.uint64)) == ref))
+        with self.assertRaisesRegex(ValueError, "labelisation_fine"):
+            hg.project_fine_to_coarse_labelisation(np.asarray((0, 1, 2.5, 3)), coarse)
+        with self.assertRaisesRegex(TypeError, "labelisation_coarse"):
+            hg.project_fine_to_coarse_labelisation(fine, coarse.astype(np.complex64))
+
 
 if __name__ == '__main__':
     unittest.main()

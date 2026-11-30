@@ -9,6 +9,7 @@
 ############################################################################
 
 import higra as hg
+from ..hg_utils import _integral_labels
 
 
 def make_region_adjacency_graph_from_labelisation(graph, vertex_labels):
@@ -20,10 +21,11 @@ def make_region_adjacency_graph_from_labelisation(graph, vertex_labels):
     linking two vertices of labels :math:`l_1` and :math:`l_2` int he original graph.
 
     :param graph: input graph
-    :param vertex_labels: vertex labels on the input graph
+    :param vertex_labels: vertex labels on the input graph (integers; a floating-point array is accepted if all its
+        values are integers, a :class:`ValueError` is raised otherwise)
     :return: a region adjacency graph (Concept :class:`~higra.CptRegionAdjacencyGraph`)
     """
-    vertex_labels = hg.linearize_vertex_weights(vertex_labels, graph)
+    vertex_labels = hg.linearize_vertex_weights(_integral_labels(vertex_labels, "vertex_labels"), graph)
 
     rag, vertex_map, edge_map = hg.cpp._make_region_adjacency_graph_from_labelisation(graph, vertex_labels)
 

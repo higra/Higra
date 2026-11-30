@@ -10,6 +10,7 @@
 
 import higra as hg
 from higra.data_cache import _get_attribute
+from ..hg_utils import _integral_labels
 import numpy as np
 
 
@@ -42,7 +43,8 @@ def align_hierarchies(graph, vertex_labels, other_hierarchies):
     where :math:`lca_T(x, y)` is the lowest common ancestor of nodes :math:`x` and :math:`y` in :math:`T`.
 
     :param graph: the domain graph
-    :param vertex_labels: 1d array of positive integers, labeling of the graph vertices into super-vertices
+    :param vertex_labels: 1d array of positive integers, labeling of the graph vertices into super-vertices (a
+        floating-point array is accepted if all its values are integers, a :class:`ValueError` is raised otherwise)
     :param other_hierarchies: a hierarchy or a list of hierarchies: hierarchies can be given either as valued trees
         (pairs (tree, altitudes) ) or as saliency maps (pairs (graph, edge_weights)), defined on the pixel graph or
         on a region adjacency graph (Concept :class:`~higra.CptRegionAdjacencyGraph`).
@@ -58,7 +60,7 @@ def align_hierarchies(graph, vertex_labels, other_hierarchies):
         list_input = False
         other_hierarchies = (other_hierarchies,)
 
-    aligner = hg.HierarchyAligner.from_labelisation(graph, vertex_labels)
+    aligner = hg.HierarchyAligner.from_labelisation(graph, _integral_labels(vertex_labels, "vertex_labels"))
 
     for hierarchy in other_hierarchies:
         obj, values = hierarchy
@@ -123,12 +125,16 @@ def project_fine_to_coarse_labelisation(labelisation_fine, labelisation_coarse, 
     If :attr:`num_regions_fine` or :attr:`num_regions_coarse` are not provided (or equal to 0), they will be determined as
     :math:`max(labelisation\_fine) + 1` and  :math:`max(labelisation\_coarse) + 1`
 
-    :param labelisation_fine: 1d array of non-negative integers
-    :param labelisation_coarse: 1d array of non-negative integers (same length as :attr:`labelisation_fine`)
+    :param labelisation_fine: 1d array of non-negative integers (a floating-point array is accepted if all its values
+        are integers, a :class:`ValueError` is raised otherwise)
+    :param labelisation_coarse: 1d array of non-negative integers (same length as :attr:`labelisation_fine`, same
+        rule for floating-point arrays)
     :param num_regions_fine: optional, number of different labels in :attr:`labelisation_fine`
     :param num_regions_coarse: optional, number of different labels in :attr:`labelisation_coarse`
     :return: a 1d array mapping fine labels to coarse labels
     """
+    labelisation_fine = _integral_labels(labelisation_fine, "labelisation_fine")
+    labelisation_coarse = _integral_labels(labelisation_coarse, "labelisation_coarse")
     labelisation_fine, labelisation_coarse = hg.cast_to_common_type(labelisation_fine, labelisation_coarse)
 
     return hg.cpp._project_fine_to_coarse_labelisation(labelisation_fine, labelisation_coarse, num_regions_fine, num_regions_coarse)

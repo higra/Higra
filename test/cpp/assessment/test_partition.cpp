@@ -10,6 +10,7 @@
 
 #include "higra/assessment/partition.hpp"
 #include "../test_utils.hpp"
+#include <random>
 
 namespace test_partition {
 
@@ -417,5 +418,130 @@ namespace test_partition {
         REQUIRE_THROWS(assess_partition(empty, empty, scorer_partition_BCE()));
         REQUIRE_THROWS(assess_partition(empty, empty, scorer_partition_DHamming()));
         REQUIRE_THROWS(assess_partition(empty, empty, scorer_partition_DCovering()));
+    }
+
+    namespace {
+        using partition_internal::label_count;
+        using partition_internal::row_term;
+
+        /**
+         * Score of a dense card intersection matrix computed with the row terms of its sparse rows: sum of the
+         * terms in row order divided by the sum of the row sums in row order.
+         */
+        template<typename scorer_t>
+        double score_from_row_terms(const array_2d<double> &m) {
+            const index_t num_rows = m.shape(0);
+            const index_t num_cols = m.shape(1);
+            std::vector<double> col_sums((size_t) num_cols, 0.0);
+            for (index_t j = 0; j < num_cols; j++) {
+                for (index_t i = 0; i < num_rows; i++) {
+                    col_sums[j] += m(i, j);
+                }
+            }
+            double sum = 0.0;
+            double total = 0.0;
+            std::vector<label_count> row;
+            for (index_t i = 0; i < num_rows; i++) {
+                row.clear();
+                double area = 0.0;
+                for (index_t j = 0; j < num_cols; j++) {
+                    if (m(i, j) != 0) {
+                        row.push_back({j, (index_t) m(i, j)});
+                        area += m(i, j);
+                    }
+                }
+                sum += row_term<scorer_t>::term(row.data(), row.data() + row.size(), area, col_sums.data());
+                total += area;
+            }
+            return sum / total;
+        }
+
+        struct custom_scorer {
+            template<typename T>
+            static double score(array_view<const T>) {
+                return 0;
+            }
+        };
+    }
+
+    TEST_CASE("partition row terms reproduce the dense scorers", "[assessment_partition]") {
+        std::mt19937 gen(42);
+        std::uniform_int_distribution<int> size_dist(1, 6);
+        std::uniform_int_distribution<int> count_dist(0, 9);
+        std::bernoulli_distribution zero_dist(0.4);
+        for (int trial = 0; trial < 200; trial++) {
+            const index_t num_rows = size_dist(gen);
+            const index_t num_cols = size_dist(gen);
+            const index_t zero_row = (trial % 2 == 0) ? (index_t) (gen() % num_rows) : invalid_index;
+            array_2d<double> m = array_2d<double>::from_shape({(size_t) num_rows, (size_t) num_cols});
+            double total = 0;
+            for (index_t i = 0; i < num_rows; i++) {
+                for (index_t j = 0; j < num_cols; j++) {
+                    m(i, j) = (i == zero_row || zero_dist(gen)) ? 0 : count_dist(gen);
+                    total += m(i, j);
+                }
+            }
+            if (total == 0) {
+                m(num_rows - 1, num_cols - 1) = 1;
+            }
+            REQUIRE(score_from_row_terms<scorer_partition_BCE>(m) == scorer_partition_BCE::score(m.view()));
+            REQUIRE(score_from_row_terms<scorer_partition_DHamming>(m) ==
+                    scorer_partition_DHamming::score(m.view()));
+            REQUIRE(score_from_row_terms<scorer_partition_DCovering>(m) ==
+                    scorer_partition_DCovering::score(m.view()));
+        }
+    }
+
+    TEST_CASE("partition row terms special rows", "[assessment_partition]") {
+        using partition_internal::bce_row_term;
+        using partition_internal::dhamming_row_term;
+        using partition_internal::dcovering_row_term;
+        const double A[] = {2, 6, 4};
+
+        // empty row
+        std::vector<label_count> empty;
+        REQUIRE(bce_row_term(empty.data(), empty.data(), 0, A) == 0);
+        REQUIRE(dhamming_row_term(empty.data(), empty.data(), 0, A) == 0);
+        REQUIRE(dcovering_row_term(empty.data(), empty.data(), 0, A) == 0);
+        REQUIRE(row_term<scorer_partition_BCE>::term(empty.data(), empty.data(), 0, A) == 0);
+        REQUIRE(row_term<scorer_partition_DHamming>::term(empty.data(), empty.data(), 0, A) == 0);
+        REQUIRE(row_term<scorer_partition_DCovering>::term(empty.data(), empty.data(), 0, A) == 0);
+
+        // single entry, part of a ground-truth region
+        std::vector<label_count> single{{1, 3}};
+        REQUIRE(bce_row_term(single.data(), single.data() + 1, 3, A) == 3.0 * 0.5);
+        REQUIRE(dhamming_row_term(single.data(), single.data() + 1, 3, A) == 3);
+        REQUIRE(dcovering_row_term(single.data(), single.data() + 1, 3, A) == 0.5 * 3);
+
+        // single entry equal to its ground-truth region: the term is the area for every measure
+        std::vector<label_count> whole{{2, 4}};
+        REQUIRE(bce_row_term(whole.data(), whole.data() + 1, 4, A) == 4);
+        REQUIRE(dhamming_row_term(whole.data(), whole.data() + 1, 4, A) == 4);
+        REQUIRE(dcovering_row_term(whole.data(), whole.data() + 1, 4, A) == 4);
+
+        // row equal to the column sums (the region covers every ground-truth region)
+        std::vector<label_count> all{{0, 2}, {1, 6}, {2, 4}};
+        REQUIRE(bce_row_term(all.data(), all.data() + 3, 12, A) == 2.0 * (2.0 / 12) + 6.0 * (6.0 / 12) + 4.0 * (4.0 / 12));
+        REQUIRE(dhamming_row_term(all.data(), all.data() + 3, 12, A) == 6);
+        REQUIRE(dcovering_row_term(all.data(), all.data() + 3, 12, A) == 6.0 / 12 * 12);
+
+        // the largest count is not the first one
+        std::vector<label_count> row{{0, 1}, {2, 3}};
+        REQUIRE(dhamming_row_term(row.data(), row.data() + 2, 4, A) == 3);
+        REQUIRE(dcovering_row_term(row.data(), row.data() + 2, 4, A) == 3.0 / 5 * 4);
+    }
+
+    TEST_CASE("partition scorers with row terms", "[assessment_partition]") {
+        using partition_internal::has_row_term;
+        static_assert(has_row_term<scorer_partition_BCE>, "");
+        static_assert(has_row_term<scorer_partition_DHamming>, "");
+        static_assert(has_row_term<scorer_partition_DCovering>, "");
+        static_assert(has_row_term<const scorer_partition_BCE>, "");
+        static_assert(has_row_term<const scorer_partition_DHamming &>, "");
+        static_assert(has_row_term<scorer_partition_DCovering &&>, "");
+        static_assert(has_row_term<const scorer_partition_DCovering &>, "");
+        static_assert(!has_row_term<custom_scorer>, "");
+        static_assert(!has_row_term<const custom_scorer &>, "");
+        static_assert(!has_row_term<int>, "");
     }
 }

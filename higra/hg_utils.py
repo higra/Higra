@@ -572,6 +572,34 @@ def cast_to_dtype(array, dtype):
     return array
 
 
+def _integral_labels(labels, name="labels"):
+    """
+    Check that an array-like of labels holds integer values and return it as a numpy array of integral type.
+
+    Boolean and integer arrays are returned unchanged. Floating-point arrays are converted to int64 if all their
+    values are integers in the int64 range: a ValueError is raised otherwise (non-integral, NaN, infinite or out of
+    range values).
+    Complex arrays raise a TypeError. Arrays of other types are returned unchanged.
+
+    :param labels: array-like of labels
+    :param name: name of the argument, used in error messages
+    :return: a numpy array
+    """
+    labels = np.asarray(labels)
+    kind = labels.dtype.kind
+    if kind == 'c':
+        raise TypeError(name + " must be integers, got an array of dtype " + str(labels.dtype) + ".")
+    if kind == 'f':
+        valid = np.isfinite(labels) & (labels == np.trunc(labels))
+        if labels.dtype.itemsize > 2:  # float16 values cannot exceed the int64 range (and 2 ** 63 overflows it)
+            valid &= (labels >= -2.0 ** 63) & (labels < 2.0 ** 63)
+        if not np.all(valid):
+            raise ValueError(name + " must be integers: the floating-point array of dtype " + str(labels.dtype) +
+                             " contains non-integral, infinite, NaN or out of range values.")
+        labels = labels.astype(np.int64)
+    return labels
+
+
 def get_include():
     """
     Return the path to higra include files.

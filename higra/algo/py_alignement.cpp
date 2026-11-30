@@ -131,7 +131,8 @@ namespace py_alignement {
                 (c, "Create a hierarchy aligner based on a graph cut.");
 
         add_type_overloads<def_from_labelisation, HG_TEMPLATE_INTEGRAL_TYPES>
-                (c, "Create a hierarchy aligner based on a labelisation of graph vertices.");
+                (c, "Create a hierarchy aligner based on a labelisation of graph vertices. Labels are integers: an array of "
+                    "another type is converted to int64 (non-integral values are truncated).");
 
         add_type_overloads<def_from_hierarchy, HG_TEMPLATE_NUMERIC_TYPES>
                 (c, "Create a hierarchy aligner based on the supervertices of a hierarchy.");

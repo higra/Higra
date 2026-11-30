@@ -44,6 +44,33 @@ namespace hg {
             return (a > b) ? a : b;
         }
 
+        /**
+         * Term of one cell of a card intersection matrix in the BCE score: c * min(c / A, c / a), where c is the
+         * number of elements in the cell, A the area of its ground-truth region (column sum) and a the area of
+         * its candidate region (row sum). The cell must be non-empty (c != 0).
+         */
+        template<typename V>
+        inline V bce_cell(const V &c, const V &A, const V &a) {
+            return c * select_min<V>(c / A, c / a);
+        }
+
+        /**
+         * Covering ratio of one cell of a card intersection matrix: c / (A + a - c), where c is the number of
+         * elements in the cell, A the area of its ground-truth region (column sum) and a the area of its
+         * candidate region (row sum). The cell must be non-empty (c != 0).
+         */
+        template<typename V>
+        inline V covering_cell(const V &c, const V &A, const V &a) {
+            V card_union;
+            if constexpr (std::is_unsigned_v<V>) {
+                // c <= A, no unsigned negation
+                card_union = A - c + a;
+            } else {
+                card_union = -c + A + a;
+            }
+            return c / card_union;
+        }
+
         template<typename T, bool = std::is_signed<T>::value>
         struct unsigned_label {
             using type = T;
@@ -324,8 +351,7 @@ namespace hg {
                     const value_type c = ci(i, j);
                     // a cell with an empty intersection contributes 0 (its row or column sum may be 0)
                     if (c != 0) {
-                        row_sum += c * partition_internal::select_min<value_type>(c / ci.col_sums[j],
-                                                                                  c / ci.row_sums[i]);
+                        row_sum += partition_internal::bce_cell<value_type>(c, ci.col_sums[j], ci.row_sums[i]);
                     }
                 }
                 sum += row_sum;
@@ -377,14 +403,8 @@ namespace hg {
                         row_max = partition_internal::select_max<value_type>(row_max, value_type(0));
                         continue;
                     }
-                    value_type card_union;
-                    if constexpr (std::is_unsigned_v<value_type>) {
-                        // c <= col_sums[j], no unsigned negation
-                        card_union = ci.col_sums[j] - c + ci.row_sums[i];
-                    } else {
-                        card_union = -c + ci.col_sums[j] + ci.row_sums[i];
-                    }
-                    row_max = partition_internal::select_max<value_type>(row_max, c / card_union);
+                    row_max = partition_internal::select_max<value_type>(
+                            row_max, partition_internal::covering_cell<value_type>(c, ci.col_sums[j], ci.row_sums[i]));
                 }
                 sum += row_max * ci.row_sums[i];
             }
@@ -393,6 +413,113 @@ namespace hg {
             return score / total;
         }
     };
+
+    namespace partition_internal {
+
+        /**
+         * Entry of a sparse row of a card intersection matrix: a (compact) ground-truth label and the number of
+         * elements of the candidate region having this label. Sparse rows are sorted by increasing label and
+         * contain only entries with count > 0.
+         */
+        struct label_count {
+            index_t label;
+            index_t count;
+        };
+
+        /**
+         * Term of a candidate region in the BCE score, computed from its sparse row [b, e): the sum of the BCE
+         * cell terms in row order. The score of a partition is the sum of the terms of its regions divided by
+         * the number of elements.
+         *
+         * @param b first entry of the sparse row
+         * @param e end of the sparse row
+         * @param a area of the candidate region (sum of the counts of the row)
+         * @param A area of each ground-truth region, indexed by label
+         * @return the term of the region (0 if the row is empty)
+         */
+        inline double bce_row_term(const label_count *b, const label_count *e, double a, const double *A) {
+            double sum = 0.0;
+            for (; b != e; ++b) {
+                sum += bce_cell<double>((double) b->count, A[b->label], a);
+            }
+            return sum;
+        }
+
+        /**
+         * Term of a candidate region in the DHamming score, computed from its sparse row [b, e): the largest
+         * count of the row. See bce_row_term.
+         */
+        inline double dhamming_row_term(const label_count *b, const label_count *e, double /* a */,
+                                        const double * /* A */) {
+            if (b == e) {
+                return 0.0;
+            }
+            double row_max = (double) b->count;
+            for (++b; b != e; ++b) {
+                row_max = select_max<double>(row_max, (double) b->count);
+            }
+            return row_max;
+        }
+
+        /**
+         * Term of a candidate region in the DCovering score, computed from its sparse row [b, e): the largest
+         * covering ratio of the row times the area of the region. See bce_row_term.
+         */
+        inline double dcovering_row_term(const label_count *b, const label_count *e, double a, const double *A) {
+            if (b == e) {
+                return 0.0;
+            }
+            double row_max = covering_cell<double>((double) b->count, A[b->label], a);
+            for (++b; b != e; ++b) {
+                row_max = select_max<double>(row_max, covering_cell<double>((double) b->count, A[b->label], a));
+            }
+            return row_max * a;
+        }
+
+        /**
+         * Term of a candidate region in the score of a partition scorer, computed from a sparse row (see
+         * bce_row_term). The primary template has no member: scorers without a specialisation are evaluated on
+         * dense card intersection matrices.
+         */
+        template<typename scorer_t>
+        struct row_term {
+        };
+
+        template<>
+        struct row_term<scorer_partition_BCE> {
+            static double term(const label_count *b, const label_count *e, double a, const double *A) {
+                return bce_row_term(b, e, a, A);
+            }
+        };
+
+        template<>
+        struct row_term<scorer_partition_DHamming> {
+            static double term(const label_count *b, const label_count *e, double a, const double *A) {
+                return dhamming_row_term(b, e, a, A);
+            }
+        };
+
+        template<>
+        struct row_term<scorer_partition_DCovering> {
+            static double term(const label_count *b, const label_count *e, double a, const double *A) {
+                return dcovering_row_term(b, e, a, A);
+            }
+        };
+
+        template<typename scorer_t, typename = void>
+        struct has_row_term_impl : std::false_type {
+        };
+
+        template<typename scorer_t>
+        struct has_row_term_impl<scorer_t, std::void_t<decltype(&row_term<scorer_t>::term)>> : std::true_type {
+        };
+
+        /**
+         * True if row_term is specialised for the scorer type (cv-qualifiers and references are ignored).
+         */
+        template<typename scorer_t>
+        constexpr bool has_row_term = has_row_term_impl<std::decay_t<scorer_t>>::value;
+    }
 
     template<typename T, typename scorer_t>
     auto assess_partition(const std::vector<T> &card_intersections, const scorer_t &scorer) {
