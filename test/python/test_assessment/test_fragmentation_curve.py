@@ -319,11 +319,10 @@ class TestFragmentationCurve(unittest.TestCase):
                     self.assertTrue(np.all(res.optimal_partition() == ref.optimal_partition()))
                     curve = hg.assess_fragmentation_optimal_cut(tree, other, measure)
                     self.assertTrue(np.all(curve.scores() == ref.fragmentation_curve().scores()))
-                    # the class constructor accepts the integer types directly
-                    if not isinstance(other, list) and other.dtype.kind in 'iub':
-                        res = hg.AssesserFragmentationOptimalCut(tree, other, measure)
-                        self.assertTrue(
-                            np.all(res.fragmentation_curve().scores() == ref.fragmentation_curve().scores()))
+                    res = hg.AssesserFragmentationOptimalCut(tree, other, measure)
+                    self.assertTrue(np.all(res.fragmentation_curve().scores() == ref.fragmentation_curve().scores()))
+                    res = hg.AssesserFragmentationOptimalCut(tree, ground_truth=other, optimal_cut_measure=measure)
+                    self.assertTrue(np.all(res.fragmentation_curve().scores() == ref.fragmentation_curve().scores()))
 
     def test_horizontal_cut_one_label_per_vertex(self):
         shape = (512, 512)
@@ -464,11 +463,24 @@ class TestFragmentationCurve(unittest.TestCase):
                 hg.make_assesser_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
             with self.assertRaisesRegex(ValueError, "ground_truth"):
                 hg.assess_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
+        for bad in (0.5, np.nan, np.inf, 2.0 ** 63):
+            labels = ground_truth.astype(np.float64)
+            labels[2] = bad
+            with self.assertRaisesRegex(ValueError, "ground_truth"):
+                hg.AssesserFragmentationOptimalCut(tree, labels, hg.OptimalCutMeasure.BCE)
         labels = ground_truth.astype(np.complex128)
         with self.assertRaisesRegex(TypeError, "ground_truth"):
             hg.assess_fragmentation_horizontal_cut(tree, altitudes, labels, hg.PartitionMeasure.BCE)
         with self.assertRaisesRegex(TypeError, "ground_truth"):
             hg.make_assesser_fragmentation_optimal_cut(tree, labels, hg.OptimalCutMeasure.BCE)
+        with self.assertRaisesRegex(TypeError, "ground_truth"):
+            hg.AssesserFragmentationOptimalCut(tree, labels, hg.OptimalCutMeasure.BCE)
+
+        # uint64 labels larger than the largest int64 value
+        labels = ground_truth.astype(np.uint64) + np.uint64(2 ** 63)
+        ref = hg.AssesserFragmentationOptimalCut(tree, ground_truth, hg.OptimalCutMeasure.BCE)
+        res = hg.AssesserFragmentationOptimalCut(tree, labels, hg.OptimalCutMeasure.BCE)
+        self.assertTrue(np.all(res.fragmentation_curve().scores() == ref.fragmentation_curve().scores()))
 
 
 if __name__ == '__main__':

@@ -37,6 +37,33 @@ def _altitudes_for_binding(altitudes):
     return altitudes
 
 
+__AssesserFragmentationOptimalCut_init = hg.AssesserFragmentationOptimalCut.__init__
+
+
+@hg.extend_class(hg.AssesserFragmentationOptimalCut, method_name="__init__")
+def __init_AssesserFragmentationOptimalCut(self, tree, ground_truth, *args, **kwargs):
+    """
+    __init__(self, tree, ground_truth, optimal_cut_measure=OptimalCutMeasure.BCE, vertex_map=[0], max_regions=200)
+
+    Create an assesser for hierarchy optimal cuts w.r.t. a given ground-truth partition of the base graph vertices
+    and the given optimal cut measure (see :class:`~higra.OptimalCutMeasure`). The algorithms will explore optimal
+    cuts containing at most max_regions regions.
+
+    Prefer :func:`~higra.make_assesser_fragmentation_optimal_cut`, which deduces the vertex map from the hierarchy.
+
+    :param tree: input binary hierarchy
+    :param ground_truth: labelisation of base graph vertices (non-negative integer labels; they do not need to be
+        contiguous; a floating-point array is accepted if all its values are integers)
+    :param optimal_cut_measure: evaluation measure to use (see enumeration :class:`~higra.OptimalCutMeasure`)
+    :param vertex_map: vertex mapping if the hierarchy is build on a region adjacency graph: index of the leaf of
+        `tree` containing each base graph vertex; ``[0]`` (default) if the leaves of `tree` are the base graph
+        vertices
+    :param max_regions: maximum number of regions in the cuts (must be positive)
+    """
+    __AssesserFragmentationOptimalCut_init(self, tree, _labels_as_int64(ground_truth, "ground_truth"), *args,
+                                           **kwargs)
+
+
 @hg.argument_helper(hg.CptHierarchy, ("leaf_graph", hg.CptRegionAdjacencyGraph))
 def make_assesser_fragmentation_optimal_cut(tree,
                                             ground_truth,
@@ -69,7 +96,6 @@ def make_assesser_fragmentation_optimal_cut(tree,
     :param vertex_map: optional, vertex mapping if the hierarchy is build on a region adjacency graph: index of the leaf of `tree` containing each base graph vertex (deduced from :class:`~higra.CptRegionAdjacencyGraph` on the leaf graph of `tree`)
     :return: an object of type :class:`~higra.AssesserFragmentationOptimalCut`
     """
-    ground_truth = _labels_as_int64(ground_truth, "ground_truth")
     if vertex_map is None:
         return hg.AssesserFragmentationOptimalCut(tree, ground_truth, measure, max_regions=int(max_regions))
     else:

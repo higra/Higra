@@ -99,17 +99,14 @@ Unreleased
   not a leaf index of the tree: the scores were wrong, or memory was corrupted. They now raise ``RuntimeError``.
 
 - The label arguments of :func:`~higra.assess_partition`, :func:`~higra.assess_fragmentation_horizontal_cut`,
-  :func:`~higra.assess_fragmentation_optimal_cut` and :func:`~higra.make_assesser_fragmentation_optimal_cut` are
-  converted to ``int64``. Any integer dtype is accepted as before, including ``uint64`` labels larger than the
-  largest ``int64`` value. Visible differences:
+  :func:`~higra.assess_fragmentation_optimal_cut`, :func:`~higra.make_assesser_fragmentation_optimal_cut` and of the
+  :class:`~higra.AssesserFragmentationOptimalCut` constructor are converted to ``int64``. Any integer dtype is accepted
+  as before, including ``uint64`` labels larger than the largest ``int64`` value. Visible differences:
 
   - floating-point labels are accepted if all their values are integers, and are converted exactly; they were
     previously converted to ``int8``, which changed values outside of the ``int8`` range and truncated non-integral
     values. Non-integral, infinite or NaN values raise ``ValueError``, and complex labels raise ``TypeError``;
-  - :func:`~higra.assess_fragmentation_horizontal_cut` accepts Python lists of labels;
-  - calling the :class:`~higra.AssesserFragmentationOptimalCut` constructor directly with ``uint64`` labels larger
-    than the largest ``int64`` value raises ``RuntimeError``: use
-    :func:`~higra.make_assesser_fragmentation_optimal_cut` instead.
+  - :func:`~higra.assess_fragmentation_horizontal_cut` accepts Python lists of labels.
 
 - Fix floating-point labels given to :func:`~higra.make_region_adjacency_graph_from_labelisation`,
   :func:`~higra.labelisation_2_graph_cut`, :func:`~higra.align_hierarchies` and
