@@ -47,7 +47,7 @@ def print_partition_tree(tree, *,
     This function can be used for debugging and illustrations: it is not meant to handle large trees.
 
     :param tree: Input tree
-    :param altitudes: Tree node altitudes (will default to :func:`~higra.attribute_regular_altitudes(tree)` if ``None``)
+    :param altitudes: Tree node altitudes (will default to :func:`~higra.attribute_regular_altitudes` if ``None``)
     :param attribute: Optional tree node attributes. If provided, the node attribute value will be printed instead
             of its altitude.
     :param float_size: Number of characters reserved for number printing.

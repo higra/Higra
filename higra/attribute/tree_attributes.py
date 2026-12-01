@@ -56,7 +56,6 @@ def attribute_area(tree, vertex_area=None, leaf_graph=None):
     accumulates over the vertices of its underlying graph(s).
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -126,7 +125,6 @@ def attribute_volume(tree, altitudes, area=None, leaf_volume=None):
     leaf-area computation for the underlying graph(s) of a region adjacency graph.
 
     :Example:
-    =======
     
     Consider the following binary tree with 5 leaves:
 
@@ -184,7 +182,6 @@ def attribute_lca_map(tree, leaf_graph):
     The runtime complexity is :math:`\\mathcal{O}(m)` where :math:`m` is the number of edges in :attr:`leaf_graph` plus :math:`\\mathcal{O}(n\\log(n))` on the first call (pre-processing) where :math:`n` is the number of nodes in `tree`.
 
     :Example:
-    =======
 
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights:
 
@@ -278,7 +275,6 @@ def attribute_frontier_length(tree, edge_length=None, leaf_graph=None):
     accumulation over the edges).
 
     :Example:
-    =======
     
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights:
 
@@ -392,7 +388,6 @@ def attribute_frontier_strength(tree, edge_weights, leaf_graph):
     :math:`M` is the number of edges in the leaf graph.
 
     :Example:
-    =======
 
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights:
 
@@ -500,7 +495,6 @@ def attribute_contour_length(tree, vertex_perimeter=None, edge_length=None, leaf
     If :attr:`vertex_perimeter` or :attr:`edge_length` are omitted, add the cost of their computation.
 
     :Example:
-    =======
 
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights:
 
@@ -623,7 +617,6 @@ def attribute_contour_strength(tree, edge_weights, vertex_perimeter=None, edge_l
     number of edges in its underlying graph.
 
     :Example:
-    =======
 
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights:
 
@@ -737,7 +730,6 @@ def attribute_compactness(tree, area=None, contour_length=None, normalize=True, 
     :func:`~higra.attribute_contour_length`.
 
     :Example:
-    =======
 
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights:
 
@@ -844,7 +836,6 @@ def attribute_mean_vertex_weights(tree, vertex_weights, area=None, leaf_graph=No
     add the cost of :func:`~higra.attribute_area`.
 
     :Example:
-    =======
 
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights:
 
@@ -946,7 +937,6 @@ def attribute_sibling(tree, skip=1):
     The computation takes :math:`\\mathcal{O}(N)` time, where :math:`N` is the number of nodes in the tree.
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1007,7 +997,6 @@ def attribute_depth(tree):
     The computation takes :math:`\\mathcal{O}(N)` time, where :math:`N` is the number of nodes in the tree.
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1063,7 +1052,6 @@ def attribute_regular_altitudes(tree, depth=None):
     If :attr:`depth` is omitted, add the cost of :func:`~higra.attribute_depth`.
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1128,7 +1116,6 @@ def attribute_vertex_list(tree):
     worst case, where :math:`N` is the number of nodes and :math:`K` the number of leaves of the tree.
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1207,7 +1194,6 @@ def attribute_gaussian_region_weights_model(tree, vertex_weights, leaf_graph=Non
     :func:`~higra.attribute_area`.
 
     :Example:
-    =======
 
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights:
 
@@ -1331,7 +1317,6 @@ def attribute_extrema(tree, altitudes):
     The computation takes :math:`\\mathcal{O}(N)` time, where :math:`N` is the number of nodes in the tree.
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1391,7 +1376,6 @@ def __process_param_increasing_altitudes(tree, altitudes, increasing_altitudes):
     tree, and :math:`\\mathcal{O}(1)` time otherwise.
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1503,7 +1487,6 @@ def attribute_extinction_value(tree, altitudes, attribute, increasing_altitudes=
     (the automatic detection of the monotonicity of the altitudes also takes :math:`\\mathcal{O}(N)` time).
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1597,7 +1580,6 @@ def attribute_height(tree, altitudes, increasing_altitudes="auto", reference_alt
     (the automatic detection of the monotonicity of the altitudes also takes :math:`\\mathcal{O}(N)` time).
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1710,7 +1692,6 @@ def attribute_dynamics(tree, altitudes, increasing_altitudes="auto"):
     :func:`~higra.attribute_extinction_value`).
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1770,7 +1751,6 @@ def attribute_child_number(tree):
     The computation takes :math:`\\mathcal{O}(N)` time, where :math:`N` is the number of nodes in the tree.
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1832,7 +1812,6 @@ def attribute_children_pair_sum_product(tree, node_weights):
     is the maximal number of children of a node.
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -1935,7 +1914,6 @@ def attribute_tree_sampling_probability(tree, leaf_graph, leaf_graph_edge_weight
       number of children of a node in the tree, and :math:`M` the number of edges in the leaf graph.
 
     :Example:
-    =======
 
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights (the similarities):
 
@@ -2040,7 +2018,6 @@ def attribute_topological_height(tree):
     The computation takes :math:`\\mathcal{O}(N)` time, where :math:`N` is the number of nodes in the tree.
 
     :Example:
-    =======
 
     Consider the following binary tree with 5 leaves:
 
@@ -2126,7 +2103,6 @@ def attribute_moment_of_inertia(tree, leaf_graph):
     (computation of the coordinates of the pixels followed by one accumulation of the moments over the tree).
 
     :Example:
-    =======
 
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights:
 
@@ -2278,7 +2254,6 @@ def attribute_node_bounding_box(tree, leaf_graph):
         axis 2: minimum or maximum
 
     :Example:
-    =======
 
     Consider the following 3 x 3 grid graph, whose edges are labelled with their weights:
 

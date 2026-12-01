@@ -112,7 +112,7 @@ def rag_accumulate_on_vertices(rag, accumulator, vertex_weights):
     For any vertex index :math:`i` of the rag,
     :math:`result[i] = accumulator(\{vertex\_weights[j] | rag\_vertex\_map[j] == i\})`
 
-    :param rag: input region adjacency graph (Concept :class:`~higra.RegionAdjacencyGraph`)
+    :param rag: input region adjacency graph (Concept :class:`~higra.CptRegionAdjacencyGraph`)
     :param vertex_weights: vertex weights on the original graph
     :param accumulator: see :class:`~higra.Accumulators`
     :return: vertex weights on the region adjacency graph
@@ -134,7 +134,7 @@ def rag_accumulate_on_edges(rag, accumulator, edge_weights):
     For any edge index :math:`ei` of the rag,
     :math:`result[ei] = accumulate(\{edge\_weights[j] | rag\_edge\_map[j] == ei\})`
 
-    :param rag: input region adjacency graph (Concept :class:`~higra.RegionAdjacencyGraph`)
+    :param rag: input region adjacency graph (Concept :class:`~higra.CptRegionAdjacencyGraph`)
     :param edge_weights: edge weights on the original graph
     :param accumulator: see :class:`~higra.Accumulators`
     :return: edge weights on the region adjacency graph

@@ -56,7 +56,6 @@ def component_tree_min_tree(graph, vertex_weights):
     (sorting of the vertices by weight followed by a union-find over the edges).
 
     :Example:
-    =======
 
     Consider the following 1 x 6 image, whose pixels (the vertices of a 4-adjacency graph) are labelled with their
     weights:
@@ -161,7 +160,6 @@ def component_tree_max_tree(graph, vertex_weights):
     (sorting of the vertices by weight followed by a union-find over the edges).
 
     :Example:
-    =======
 
     Consider the following 1 x 6 image, whose pixels (the vertices of a 4-adjacency graph) are labelled with their
     weights:

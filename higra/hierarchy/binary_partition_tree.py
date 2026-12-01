@@ -129,9 +129,9 @@ def binary_partition_tree_single_linkage(graph, edge_weights):
 
     Regions are then iteratively merged following the above distance (closest first) until a single region remains.
 
-    :param edge_weights: edge weights of the input graph (Concept :class:`~higra.CptEdgeWeightedGraph`)
-    :param graph: input graph (deduced from :class:`~higra.CptEdgeWeightedGraph`)
-    :return: a tree (Concept :class:`~higra.CptHierarchy`) and its node altitudes (Concept :class:`~higra.CptValuedHierarchy`)
+    :param graph: input graph
+    :param edge_weights: edge weights of the input graph
+    :return: a tree (Concept :class:`~higra.CptHierarchy`) and its node altitudes
     """
 
     return hg.bpt_canonical(graph, edge_weights)

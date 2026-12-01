@@ -795,7 +795,7 @@ Other changes
   `#86 <https://github.com/PerretB/Higra/pull/86>`_
 - Add :func:`~higra.Tree.lowest_common_ancestor`
   `#85 <https://github.com/PerretB/Higra/pull/85>`_
-- Add :func:`~higra.attribute_perimeter_length_component_tree`
+- Add ``attribute_perimeter_length_component_tree``
   `#84 <https://github.com/PerretB/Higra/pull/84>`_
 - Add Tree of shapes :func:`~higra.component_tree_tree_of_shapes_image2d`
   `#82 <https://github.com/PerretB/Higra/pull/82>`_

@@ -16,6 +16,10 @@ namespace hg {
 
     /**
      * An edge with a source vertex, a target vertex, and an index.
+     *
+     * Public data members: ``source`` (also accessible as ``first``), ``target`` (also accessible as
+     * ``second``) and ``index``.
+     *
      * @tparam vertex_descriptor
      * @tparam edge_index_t
      */
@@ -24,8 +28,12 @@ namespace hg {
     class indexed_edge {
 
     public:
+        // Anonymous unions are hidden from Doxygen: it documents each one as an unnamed member
+        // that Sphinx cannot parse. The class comment lists these members.
+        /// @cond
         union{vertex_descriptor source; vertex_descriptor first;};
         union{vertex_descriptor target; vertex_descriptor second;};
+        /// @endcond
         edge_index_t index;
 
         indexed_edge(vertex_descriptor _source,

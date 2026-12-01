@@ -34,7 +34,7 @@ def plot_partition_tree(tree, *, altitudes=None, n_clusters=0, lastp=30):
     Requires the ``matplotlib`` and the ``scipy`` libraries.
 
     :param tree: Input tree
-    :param altitudes: Tree node altitudes (will default to :func:`~higra.attribute_regular_altitudes(tree)` if ``None``)
+    :param altitudes: Tree node altitudes (will default to :func:`~higra.attribute_regular_altitudes` if ``None``)
     :param n_clusters: Colorize the :attr:`n_clusters` largest clusters of the dendrogram with different colors
     :param lastp: Collapse subtrees containing less than :attr:`lastp` leaves.
     :return: void

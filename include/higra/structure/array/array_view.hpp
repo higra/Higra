@@ -341,6 +341,9 @@ namespace hg {
 
         array_view &operator=(const array<T> &&) = delete;
 
+        // Hidden from Doxygen, which would otherwise duplicate these const overloads in the documentation
+        // of array_view<const T>, where they are declared and documented.
+        /// @cond
         using base_type::data;
         using base_type::begin;
         using base_type::end;
@@ -351,6 +354,7 @@ namespace hg {
         using base_type::reshaped;
         using base_type::flat;
         using base_type::view;
+        /// @endcond
 
         HG_HOST_DEVICE T *data() noexcept {
             return mutable_data();

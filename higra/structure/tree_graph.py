@@ -115,7 +115,7 @@ def __lowest_common_ancestor_preprocess(self, algorithm="sparse_table_block", bl
     :param block_size: if :attr:`algorithm` is ``sparse_table_block``, specify the block size to be used (default 1024)
     :param force_recompute: if ``False`` (default) calling this function twice won't re-preprocess the tree, even if the
            specified algorithm or algorithm parameter have changed.
-    :return: An object of type :class:`~higra.hg.LCA_rmq_sparse_table_block` or :class:`~higra.hg.LCA_rmq_sparse_table`
+    :return: An object of type ``LCA_rmq_sparse_table_block`` (also available as :class:`~higra.LCAFast`) or ``LCA_rmq_sparse_table``
     """
     lca_fast = _get_attribute(self, "lca_fast")
     if lca_fast is None or force_recompute:
