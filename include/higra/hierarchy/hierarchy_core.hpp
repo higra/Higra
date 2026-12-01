@@ -111,22 +111,73 @@ namespace hg {
     }
 
     /**
-     * Compute the canonical binary partition tree (or binary partition tree by altitude ordering) of the given
-     * edge weighted graph.
+     * Compute the *canonical binary partition tree*, also called *binary partition tree by altitude ordering* or
+     * *connectivity constrained single linkage clustering*, of the given edge weighted graph.
      *
-     * The algorithm returns a tuple composed of:
-     *  - the binary partition tree,
-     *  - the levels of the vertices of the tree,
-     *  - the minimum spanning tree of the given graph that corresponds to this tree.
+     * The following definition is adapted from:
      *
-     * L. Najman, J. Cousty, B. Perret. Playing with Kruskal: algorithms for morphological trees in edge-weighted graphs.
-     * In, 11th International Symposium on Mathematical Morphology, ISMM 2013, Uppsala, Sweden, Mai 2013.
+     * Cousty, Jean, Laurent Najman, Yukiko Kenmochi, and Silvio Guimarães. "Hierarchical segmentations with graphs:
+     * quasi-flat zones, minimum spanning trees, and saliency maps."
+     * (https://hal.archives-ouvertes.fr/hal-01344727/document) Journal of Mathematical Imaging and Vision 60, no. 4
+     * (2018): 479-502.
      *
-     * @tparam graph_t
-     * @tparam T
-     * @param graph
-     * @param xedge_weights
-     * @return
+     * Let \f$G=(V,E)\f$ be a connected undirected graph and let \f$\prec\f$ be a total order on \f$E\f$. Let
+     * \f$e_1 \prec e_2 \prec \cdots \prec e_{|E|}\f$ be the edges of \f$G\f$ sorted according to \f$\prec\f$. The
+     * *canonical binary partition hierarchy* of \f$G\f$ for \f$\prec\f$ is the sequence of nested partitions
+     * \f$P_0, \ldots, P_{|E|}\f$ of \f$V\f$ defined by:
+     *
+     * - \f$P_0 = \{\{v\} \mid v \in V\}\f$: the finest partition is composed of every singleton of \f$V\f$; and
+     * - for \f$n \geq 1\f$, with \f$e_n = \{x, y\}\f$ and \f$P_{n-1}^x\f$ and \f$P_{n-1}^y\f$ the regions of
+     *   \f$P_{n-1}\f$ that contain \f$x\f$ and \f$y\f$ respectively:
+     *
+     * \f[
+     *     P_n = \begin{cases}
+     *         P_{n-1} & \textrm{if } P_{n-1}^x = P_{n-1}^y\\
+     *         \left(P_{n-1} \setminus \{P_{n-1}^x, P_{n-1}^y\}\right) \cup \{P_{n-1}^x \cup P_{n-1}^y\}
+     *         & \textrm{otherwise}
+     *     \end{cases}
+     * \f]
+     *
+     * At the step \f$n\f$, if the two extremities of the \f$n\f$-th smallest edge are in two different regions, these
+     * two regions are replaced by their union. Otherwise, the partition is unchanged.
+     *
+     * The *canonical binary partition tree* is the tree representing the merging steps of this sequence: its leaves are
+     * the vertices of \f$G\f$, and each non-leaf node is the union of two regions, which are its two children. The tree
+     * is thus binary, with \f$|V|\f$ leaves and \f$|V| - 1\f$ non-leaf nodes. Each merging step, and thus each non-leaf
+     * node of the tree, is associated to the edge of the graph that led to this merge, called its *building edge*. The
+     * set of all the building edges is a minimum spanning tree of the graph for the given edge ordering \f$\prec\f$.
+     *
+     * The map that associates every non-leaf node of the tree to its building edge is called the *mst_edge_map*. It is
+     * an array of size \f$tree.num\_vertices() - tree.num\_leaves()\f$ such that, for any non-leaf node \f$i\f$ of the
+     * tree, \f$mst\_edge\_map[i - tree.num\_leaves()]\f$ is the index of the building edge of \f$i\f$ in \f$G\f$.
+     *
+     * The ordering \f$\prec\f$ is given by the edge weights: the edges are sorted by increasing weight, and edges of
+     * equal weights are ordered by increasing index.
+     *
+     * The altitudes of the nodes of the tree are computed as follows:
+     *
+     * - the altitude of a leaf is 0; and
+     * - the altitude of a non-leaf node is the weight of its building edge.
+     *
+     * The graph must be connected, otherwise an exception is raised.
+     *
+     * Complexity: The algorithm used is based on Kruskal's minimum spanning tree algorithm and is described in:
+     *
+     * Laurent Najman, Jean Cousty, Benjamin Perret. "Playing with Kruskal: Algorithms for Morphological Trees in
+     * Edge-Weighted Graphs" (https://hal.archives-ouvertes.fr/file/index/docid/798621/filename/ismm2013-algo.pdf). ISMM
+     * 2013: 135-146.
+     *
+     * The computation takes \f$\mathcal{O}(m\log(m))\f$ time, where \f$m\f$ is the number of edges of the graph: it is
+     * dominated by the sort of the edge weights, the construction of the tree itself taking
+     * \f$\mathcal{O}(m\,\alpha(n))\f$ time, where \f$n\f$ is the number of vertices of the graph and \f$\alpha\f$ is
+     * the inverse Ackermann function.
+     *
+     * @tparam graph_t graph type
+     * @tparam T element type of edge_weights
+     * @param graph input graph, connected
+     * @param edge_weights edge weights of the input graph (1d array with one element per edge)
+     * @return a node_weighted_tree_and_mst structure composed of the tree, its node altitudes (a 1d array with one
+     *     element per node of the tree, of the same element type as edge_weights), and its mst_edge_map
      */
     template<typename graph_t, typename T>
     auto bpt_canonical(const graph_t &graph, array_view<const T> edge_weights) {
@@ -156,17 +207,29 @@ namespace hg {
 
 
     /**
-     * Creates a copy of the current Tree and deletes the nodes such that the criterion function is true.
-     * Also returns an array that maps any node index i of the new tree, to the index of this node in the original tree.
+     * Create a copy of the given tree in which the nodes \f$i\f$ such that \f$criterion(i)\f$ is true are removed.
      *
-     * The criterion function is a predicate that associates true (this node must be deleted) or
-     * false (do not delete this node) to a node index (with operator ()).
+     * When a node is removed, its children become children of its closest ancestor that is not removed. The root of the
+     * tree is never removed. The leaves are handled according to process_leaves:
      *
-     * @tparam criterion_t
+     * - if process_leaves is false (default), a leaf is never removed, whatever the value of \f$criterion(i)\f$;
+     * - if process_leaves is true, the leaves may also be removed. A node that is not removed but whose descendants are
+     *   all removed then becomes a leaf of the new tree. As the leaves must have the smallest indices of a tree, the
+     *   nodes are reordered: this is a more complex and slower operation.
+     *
+     * The returned node_map is an array that maps any node index \f$i\f$ of the new tree to the index of the
+     * corresponding node in the input tree. The new tree has the same category as the input tree.
+     *
+     * Complexity: The computation takes \f$\mathcal{O}(N)\f$ time, where \f$N\f$ is the number of nodes of the input
+     * tree.
+     *
+     * @tparam criterion_t type of the criterion: a predicate on the node indices (for example a boolean array with one
+     *     element per node of the tree)
      * @param t input tree
-     * @param criterion For any vertex n of the tree, n has to be removed if criterion(n) == true
-     * @param process_leaves If false, a leaf vertex will never be removed disregarding the value of criterion.
-     * @return a remapped_tree
+     * @param criterion for any node n of the tree, n is removed if criterion(n) is true
+     * @param process_leaves if true, the leaves may also be removed (default is false)
+     * @return a remapped_tree structure composed of the new tree and its node map (a 1d array with one element per node
+     *     of the new tree)
      */
     template<typename criterion_t>
     auto simplify_tree(const tree &t, const criterion_t &criterion, bool process_leaves = false) {
@@ -318,21 +381,39 @@ namespace hg {
     };
 
     /**
-     * Compute the quasi-flat zone hierarchy of an edge weighted graph.
-     * For a given positive real value lamba:
-     *  - a set of vertices X is lambda-connected if, for any two vertices x, y in X there exists an xy-path in X
-     *    composed of edges of weights smaller of equal than lambda;
-     *  - a lambda-connected component is a lambda-connected set of maximal extent;
-     *  - the set of lambda-connected components forms a partition, called lambda-partition, of the graph vertices.
+     * Compute the quasi-flat zone hierarchy of the given edge weighted graph.
      *
-     * The quasi-flat zone hierarchy is composed of the sequence of lambda-partitions obtained
-     * for all lambda in edge_weights.
+     * For a threshold \f$\lambda\f$, a set of vertices \f$X\f$ is \f$\lambda\f$-connected if any two vertices \f$x\f$
+     * and \f$y\f$ of \f$X\f$ are linked by a path in \f$X\f$ composed of edges whose weights are smaller than or equal
+     * to \f$\lambda\f$. The \f$\lambda\f$-connected components (the \f$\lambda\f$-connected sets of maximal extent)
+     * form a partition of the vertices of the graph, called the \f$\lambda\f$-partition.
      *
-     * @tparam graph_t Input graph type
-     * @tparam T xepression derived type of input edge weights
-     * @param graph Input graph
-     * @param xedge_weights Input graph weights
-     * @return A node weighted tree
+     * The quasi-flat zone hierarchy is the tree of the \f$\lambda\f$-connected components, for all the edge weights
+     * \f$\lambda\f$, ordered by inclusion. Each component appears only once, even if it is a \f$\lambda\f$-connected
+     * component for several thresholds: its altitude is the smallest of these thresholds.
+     *
+     * The resulting tree is made of:
+     *
+     * - the leaves, which are the vertices of the graph, with an altitude of 0; and
+     * - the non-leaf nodes, which are the \f$\lambda\f$-connected components that are not singletons. The altitudes are
+     *   non-decreasing from the leaves to the root, and a non-leaf node never has the same altitude as its parent,
+     *   except the root, which is its own parent.
+     *
+     * The quasi-flat zone hierarchy is obtained from the canonical binary partition tree (see bpt_canonical) of the
+     * same edge weighted graph by removing, with simplify_tree, the non-leaf nodes that have the same altitude as their
+     * parent.
+     *
+     * The graph must be connected, otherwise an exception is raised. The edge weights must be scalars.
+     *
+     * Complexity: The computation takes \f$\mathcal{O}(m\log(m))\f$ time, where \f$m\f$ is the number of edges of the
+     * graph (computation of the canonical binary partition tree, dominated by the sort of the edge weights).
+     *
+     * @tparam graph_t graph type
+     * @tparam T element type of edge_weights
+     * @param graph input graph, connected
+     * @param edge_weights edge weights of the input graph (1d array with one element per edge)
+     * @return a node_weighted_tree structure composed of the tree and its node altitudes (a 1d array with one element
+     *     per node of the tree, of the same element type as edge_weights)
      */
     template<typename graph_t, typename T>
     auto quasi_flat_zone_hierarchy(const graph_t &graph, array_view<const T> edge_weights) {
@@ -360,18 +441,28 @@ namespace hg {
     }
 
     /**
-     * Compute the saliency map of the given hierarchy for the given graph.
-     * The saliency map is a weighting of the graph edges.
-     * The weight of an edge {x, y} is the altitude of the lowest common ancestor of x and y in the
-     * hierarchy.
+     * Compute the saliency map of the given hierarchy for the given graph, whose vertices are the leaves of the tree.
      *
-     * @tparam graph_t Input graph type
-     * @tparam tree_t Input tree type
-     * @tparam T xepression derived type of input altitudes
-     * @param graph Input graph
-     * @param tree Input tree
-     * @param xaltitudes Input node altitudes of the given tree
-     * @return An array of shape (num_edges(graph)) and with the same value type as T.
+     * The saliency map of the hierarchy \f$(T, alt)\f$ for the graph \f$G = (V, E)\f$ gives to each edge \f$\{i, j\}\f$
+     * of \f$G\f$ the ultrametric distance between \f$i\f$ and \f$j\f$ in the hierarchy, that is the altitude of the
+     * lowest common ancestor of \f$i\f$ and \f$j\f$ in \f$T\f$:
+     *
+     * \f[
+     *     sm(\{i, j\}) = alt(lca_T(i, j))
+     * \f]
+     *
+     * Complexity: The computation takes \f$\mathcal{O}(N\log(N) + M)\f$ time, where \f$N\f$ is the number of nodes of
+     * the tree and \f$M\f$ is the number of edges of the graph (computation of the lowest common ancestors).
+     *
+     * @tparam graph_t graph type
+     * @tparam tree_t tree type
+     * @tparam T element type of altitudes
+     * @param graph graph whose vertices are the leaves of the tree
+     * @param tree input tree
+     * @param altitudes altitudes of the nodes of the tree (array whose first dimension is the number of nodes of the
+     *     tree)
+     * @return an array of edge weights whose first dimension is the number of edges of the graph, of the same element
+     *     type as altitudes
      */
     template<typename graph_t, typename tree_t, typename T>
     auto saliency_map(const graph_t &graph,
@@ -383,22 +474,30 @@ namespace hg {
     }
 
     /**
-     * Transforms a tree into a binary tree.
+     * Transform the given tree into a binary tree.
      *
-     * Each non-leaf node of the input tree must have at least 2 children!
+     * Each non-leaf node of the input tree must have at least 2 children (this precondition is not checked).
      *
-     * Whenever a non-leaf node :math:`n` with :math:`k > 2` children is found:
+     * Whenever a non-leaf node \f$n\f$ with \f$k > 2\f$ children is found:
      *
-     *  - an extra node :math:`m` is created;
-     *  - the first 2 children of :math:`n` become children of the new node :math:`m`; and
-     *  - the new node :math:`m` becomes the first child of :math:`n`.
+     * - an extra node \f$m\f$ is created;
+     * - the first 2 children of \f$n\f$ become children of the new node \f$m\f$; and
+     * - the new node \f$m\f$ becomes the first child of \f$n\f$.
      *
-     * The number of children of :math:`n` is thus reduced by 1.
-     * This operation is repeated :math:`k-2` times, i.e. until :math:`n` has only 2 children.
+     * The number of children of \f$n\f$ is thus reduced by 1. This operation is repeated \f$k-2\f$ times, i.e. until
+     * \f$n\f$ has only 2 children. The resulting binary tree has the same leaves as the input tree and \f$2L - 1\f$
+     * nodes, where \f$L\f$ is the number of leaves.
      *
-     * @tparam tree_t Input tree type
-     * @param tree Input tree
-     * @return a remapped_tree
+     * The returned node_map is an array that maps any node index \f$i\f$ of the new tree to the index of the
+     * corresponding node in the input tree: the extra nodes created for a node \f$n\f$ are mapped to \f$n\f$.
+     *
+     * Complexity: The computation takes \f$\mathcal{O}(N)\f$ time, where \f$N\f$ is the number of nodes of the input
+     * tree.
+     *
+     * @tparam tree_t tree type
+     * @param tree input tree, whose non-leaf nodes have at least 2 children
+     * @return a remapped_tree structure composed of the binary tree and its node map (a 1d array with one element per
+     *     node of the new tree)
      */
     template<typename tree_t>
     auto tree_2_binary_tree(const tree_t &tree) {
