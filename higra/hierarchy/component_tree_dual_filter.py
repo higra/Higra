@@ -111,7 +111,7 @@ def connected_alternating_sequential_filter(graph, vertex_weights, attribute, th
     :param vertex_weights: vertex weights of the input graph
     :param attribute: one of ``"area"``, ``"bounding_box_width"``,
         ``"bounding_box_height"``, ``"bounding_box_diagonal"``, or the
-        corresponding :class:`~higra.CasfAttribute` value. Bounding-box
+        corresponding ``higra.CasfAttribute`` value. Bounding-box
         attributes require a graph with a two-dimensional embedding.
     :param thresholds: sequence of thresholds applied successively. Use a
         non-decreasing sequence to obtain a standard CASF.

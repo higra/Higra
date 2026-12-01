@@ -129,9 +129,9 @@ def binary_partition_tree_single_linkage(graph, edge_weights):
 
     Regions are then iteratively merged following the above distance (closest first) until a single region remains.
 
-    :param edge_weights: edge weights of the input graph (Concept :class:`~higra.CptEdgeWeightedGraph`)
-    :param graph: input graph (deduced from :class:`~higra.CptEdgeWeightedGraph`)
-    :return: a tree (Concept :class:`~higra.CptHierarchy`) and its node altitudes (Concept :class:`~higra.CptValuedHierarchy`)
+    :param graph: input graph
+    :param edge_weights: edge weights of the input graph
+    :return: a tree (Concept :class:`~higra.CptHierarchy`) and its node altitudes
     """
 
     return hg.bpt_canonical(graph, edge_weights)
@@ -217,16 +217,14 @@ def binary_partition_tree(graph, weight_function, edge_weights):
                        new_region,              # the new vertex in the graph
                        merged_region1,          # the first vertex merged
                        merged_region2,          # the second vertex merged
-                       new_neighbours):         # list of edges to be weighted (see below)
+                       new_neighbours):         # iterator on the edges to be weighted (see below)
            ...
            for n in new_neighbours:
                ...
                n.set_new_edge_weight(new_edge_value) # define the weight of this edge
 
-        }
-
-    Each element in the parameter ``new_neighbours`` represent an edge between the new vertex and another vertex of
-    the graph. For each element of the list, the following methods are available:
+    Each element of the iterator ``new_neighbours`` represents an edge between the new vertex and another vertex of
+    the graph. For each element, the following methods are available:
 
     - ``neighbour_vertex()``: the other vertex
     - ``num_edges()``: returns 2 if both the two merged vertices had an edge linking themselves with ``neighbour_vertex()`` and 1 otherwise
@@ -234,6 +232,10 @@ def binary_partition_tree(graph, weight_function, edge_weights):
     - ``second_edge_index()``: the index of the edge linking the other merged region to ``neighbour_vertex()`` (only if ``num_edges()==2``)
     - ``set_new_edge_weight(value)``: weight of the new edge. **This has to be defined in the weighting function**.
     - ``new_edge_index()``: the index of the new edge as the weighting function will probably have to track new weight values
+
+    The iterator ``new_neighbours`` and its elements are only valid during the call to :attr:`weight_function`:
+    they must not be stored or used after the function returns. To keep information about an edge, copy the
+    values returned by its methods (for example ``n.neighbour_vertex()`` or ``n.new_edge_index()``) instead.
 
     :Example:
 
@@ -263,7 +265,7 @@ def binary_partition_tree(graph, weight_function, edge_weights):
                     new_count = edge_counts[n.first_edge_index()] + edge_counts[n.second_edge_index()]
                     new_weight = (edge_weights[n.first_edge_index()] * edge_counts[n.first_edge_index()] \\
                         + edge_weights[n.second_edge_index()] * edge_counts[n.second_edge_index()]) \\
-                        / new_weight
+                        / new_count
                 else:
                     new_count = edge_counts[n.first_edge_index()]
                     new_weight = edge_weights[n.first_edge_index()]

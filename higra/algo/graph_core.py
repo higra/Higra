@@ -102,7 +102,7 @@ def adjacency_matrix_2_undirected_graph(adjacency_matrix, non_edge_value=0):
 
     :param adjacency_matrix: Input adjacency matrix (A 2d symmetric square matrix)
     :param non_edge_value: Value used to represent non existing edges in the adjacency matrix
-    :return: a pair (UndirectedGraph, ndarray) representing the graph and its edge_weights (Concept :class:`~higra.CptEdgeWeightedGraph`)
+    :return: a pair (UndirectedGraph, ndarray) representing the graph and its edge weights
     """
     if adjacency_matrix.ndim != 2 or adjacency_matrix.shape[0] != adjacency_matrix.shape[1]:
         raise ValueError("'adjacency_matrix' must be a 2d square matrix.")
@@ -464,7 +464,7 @@ def random_undirected_graph_erdos_renyi(num_vertices, mean_degree, allow_non_con
 
     .. math::
 
-        p = \frac{d_{mean}}{n-1}
+        p = \\frac{d_{mean}}{n-1}
 
     Afterwards, for each pair of vertices, an edge is created with probability :math:`p`.
 

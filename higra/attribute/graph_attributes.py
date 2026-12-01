@@ -34,7 +34,6 @@ def attribute_vertex_area(graph):
     region adjacency graph, add the cost of the computation on its underlying graph.
 
     :Example:
-    =======
 
     On a grid graph, the result follows the shape of the grid:
 
@@ -99,7 +98,6 @@ def attribute_edge_length(graph):
     region adjacency graph, add the cost of the computation on its underlying graph.
 
     :Example:
-    =======
 
     Consider the region adjacency graph defined by the following labelisation of a 3 x 3 image:
 
@@ -170,7 +168,6 @@ def attribute_vertex_perimeter(graph, edge_length=None):
     :func:`~higra.attribute_edge_length`.
 
     :Example:
-    =======
 
     On a 4-adjacency grid graph, every pixel has a perimeter of 4, including the pixels on the border of the image:
 
@@ -249,7 +246,6 @@ def attribute_vertex_coordinates(graph, shape):
     The computation takes :math:`\\mathcal{O}(n)` time, where :math:`n` is the number of vertices of the graph.
 
     :Example:
-    =======
 
     .. code-block:: python
 

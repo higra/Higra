@@ -36,7 +36,7 @@ def constrained_connectivity_hierarchy_alpha_omega(graph, vertex_weights):
         in IEEE Transactions on Pattern Analysis and Machine Intelligence, vol. 30, no. 7, pp. 1132-1145, July 2008.
         doi: 10.1109/TPAMI.2007.70817
 
-    The algorithm runs in time :math:`\mathcal{O}(n\log(n))` and proceeds by filtering a quasi-flat zone hierarchy (see :func:`~higra.quasi_flat_zones_hierarchy`)
+    The algorithm runs in time :math:`\mathcal{O}(n\log(n))` and proceeds by filtering a quasi-flat zone hierarchy (see :func:`~higra.quasi_flat_zone_hierarchy`)
 
     :param graph: input graph
     :param vertex_weights: edge_weights: edge weights of the input graph
@@ -98,7 +98,7 @@ def constrained_connectivity_hierarchy_strong_connection(graph, edge_weights):
         in IEEE Transactions on Pattern Analysis and Machine Intelligence, vol. 30, no. 7, pp. 1132-1145, July 2008.
         doi: 10.1109/TPAMI.2007.70817
 
-    The algorithm runs in time :math:`\mathcal{O}(n\log(n))` and proceeds by filtering a quasi-flat zone hierarchy (see :func:`~higra.quasi_flat_zones_hierarchy`)
+    The algorithm runs in time :math:`\mathcal{O}(n\log(n))` and proceeds by filtering a quasi-flat zone hierarchy (see :func:`~higra.quasi_flat_zone_hierarchy`)
 
     :param graph: input graph
     :param edge_weights: edge_weights: edge weights of the input graph

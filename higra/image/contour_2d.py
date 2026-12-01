@@ -27,8 +27,8 @@ def rag_2d_vertex_perimeter_and_edge_length(rag,
     by the parameters epsilon, relative_epsilon, min_size.
     See function :func:`~higra.Contour2d.subdivide` for more information.
 
-    :param rag: input region adjacency graph (Concept :class:`~higra.RegionAdjacencyGraph`)
-    :param pre_graph: graph on which the rag is build (Deduced from :class:`~higra.RegionAdjacencyGraph`, Concept :class:`~higra.GridGraph`)
+    :param rag: input region adjacency graph (Concept :class:`~higra.CptRegionAdjacencyGraph`)
+    :param pre_graph: graph on which the rag is build (Deduced from :class:`~higra.CptRegionAdjacencyGraph`, Concept :class:`~higra.CptGridGraph`)
     :param shape: shape of the pre_graph (Deduced from :class:`~higra.GridGraph`)
     :param epsilon: larger epsilon values will provide stronger contour shapes simplification
     :param relative_epsilon: Is epsilon given in relative or absolute units

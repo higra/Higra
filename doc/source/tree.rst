@@ -119,7 +119,7 @@ Example:
             t.parents()                 # array {7, 7, 8, 8, 8, 9, 9, 11, 10, 10, 11, 11}
 
             t.is_leaf(4)                # True
-            t.is_leaf(5)                # False
+            t.is_leaf(7)                # False
             t.is_leaf((0, 11, 8))       # array {True, False, False}
 
     .. tab:: c++
@@ -142,7 +142,7 @@ Example:
             parents(t);                 // array {7, 7, 8, 8, 8, 9, 9, 11, 10, 10, 11, 11}
 
             is_leaf(4, t);              // true
-            is_leaf(5, t);              // false
+            is_leaf(7, t);              // false
             is_leaf(vertices, t);       // array {true, false, false}
 
 
@@ -350,7 +350,7 @@ Higra tree offers two helper methods for this:
 
   - ``lowest_common_ancestor`` finds the lowest common ancestor between two nodes ``n_1`` and ``n_2``, i.e.
     the smallest node of the tree that contains both ``n_1`` and ``n_2``; and
-  - ``find_regions`` finds the highest node containing a node ``n_1`` and whose altitude is strictly lower than a given value.
+  - ``find_region`` finds the highest node containing a node ``n_1`` and whose altitude is strictly lower than a given value.
 
 
 Both functions can operate on scalars or arrays.
@@ -370,7 +370,7 @@ linearithmic time pre-processing.
         - lowest common ancestor(s) of the given pair(s) of nodes
     *   - ``find_region``
         - node index
-        - highest region(s) containing the given node(s) whose altitude if lower than the given altitude(s)
+        - highest region(s) containing the given node(s) whose altitude is lower than the given altitude(s)
 
 
 .. tabs::
@@ -386,8 +386,10 @@ linearithmic time pre-processing.
                 lca = t.lowest_common_ancestor(2, 5)                    # 10
                 lcas = t.lowest_common_ancestor((2, 8, 0), (5, 6, 11))  # (10, 10, 11)
 
-                // vertices and altitudes
-                auto r = t.find_region((2, 8, 0), (1, 6, 2), altitudes) # (2, 11, 7)
+                # vertices and altitudes
+                vertices = numpy.asarray((2, 8, 0))
+                levels = numpy.asarray((1, 6, 2))
+                r = t.find_region(vertices, levels, altitudes)          # (2, 11, 7)
 
     .. tab:: c++
 
@@ -407,7 +409,7 @@ linearithmic time pre-processing.
                 // vertices and altitudes
                 array_1d<index_t> vertices3{2, 8, 0};
                 array_1d<double> alts{1, 6, 2};
-                auto r = find_region(vertices, alts, altitudes, t);             // {2, 11, 7}
+                auto r = find_region(vertices3, alts, altitudes, t);            // {2, 11, 7}
 
 
 
