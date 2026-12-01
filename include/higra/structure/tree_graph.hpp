@@ -157,7 +157,16 @@ namespace hg {
                 return (_num_vertices == 0) ? 0 : _num_vertices - 1;
             }
 
+            /**
+             * Children of the node ``v``, in increasing order.
+             *
+             * Precondition: the children relation has been computed with ``compute_children()``; the same
+             * precondition applies to ``num_children``, ``child``, ``children_cbegin``, ``children_cend``,
+             * ``degree`` and the adjacency functions of the tree. The precondition is checked, with an
+             * exception, only in builds where ``NDEBUG`` is not defined; otherwise the behaviour is undefined.
+             */
             const auto &children(vertex_descriptor v) const {
+                _check_children_computed();
                 if (v < _num_leaves) {
                     return _empty_children;
                 }
@@ -165,6 +174,7 @@ namespace hg {
             }
 
             index_t num_children(const vertex_descriptor v) const {
+                _check_children_computed();
                 if (v < _num_leaves) {
                     return 0;
                 }
@@ -188,6 +198,10 @@ namespace hg {
             }
 
             auto child(index_t i, vertex_descriptor v) const {
+#ifndef NDEBUG
+                hg_assert(i >= 0 && i < num_children(v), "Child index out of range: node " + std::to_string(v) +
+                                                           " has " + std::to_string(num_children(v)) + " children.");
+#endif
                 return _children[v - _num_leaves][i];
             }
 
@@ -238,6 +252,10 @@ namespace hg {
                 return v;
             }
 
+            /**
+             * Compute the children relation, required by ``children``, ``num_children``, ``child`` and the
+             * functions built on them. Does nothing if the relation is already computed.
+             */
             void compute_children() const {
                 if (!_children_computed) {
                     _children.resize(static_cast<std::size_t>(_num_vertices - _num_leaves));
@@ -332,6 +350,13 @@ namespace hg {
                 _num_leaves = num_leaves;
             }
 
+
+            void _check_children_computed() const {
+#ifndef NDEBUG
+                hg_assert(_children_computed,
+                          "The children relation of the tree is not computed: call compute_children() first.");
+#endif
+            }
 
             vertex_descriptor _root;
             index_t _num_vertices;

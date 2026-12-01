@@ -126,6 +126,39 @@ namespace test_tree {
         REQUIRE(t.children_computed() == false);
     }
 
+#ifndef NDEBUG
+    TEST_CASE("tree children accessors check that children are computed", "[tree]") {
+        hg::tree t(array_1d<index_t>{5, 5, 6, 6, 6, 7, 7, 7});
+        auto requires_children = [&t]() {
+            using Catch::Matchers::ContainsSubstring;
+            REQUIRE_THROWS_WITH(t.children(6), ContainsSubstring("compute_children()"));
+            REQUIRE_THROWS_WITH(t.children(0), ContainsSubstring("compute_children()"));
+            REQUIRE_THROWS_WITH(t.num_children(6), ContainsSubstring("compute_children()"));
+            REQUIRE_THROWS_WITH(t.child(0, 6), ContainsSubstring("compute_children()"));
+            REQUIRE_THROWS_WITH(t.children_cbegin(6), ContainsSubstring("compute_children()"));
+            REQUIRE_THROWS_WITH(hg::children(6, t), ContainsSubstring("compute_children()"));
+            REQUIRE_THROWS_WITH(hg::degree(6, t), ContainsSubstring("compute_children()"));
+            REQUIRE_THROWS_WITH(hg::adjacent_vertices(6, t), ContainsSubstring("compute_children()"));
+            REQUIRE_THROWS_WITH(hg::out_edges(6, t), ContainsSubstring("compute_children()"));
+        };
+
+        requires_children();
+
+        t.compute_children();
+        REQUIRE(t.children(6).size() == 3);
+        REQUIRE(t.children(0).empty());
+        REQUIRE(t.num_children(6) == 3);
+        REQUIRE(t.child(2, 6) == 4);
+        REQUIRE(hg::degree(6, t) == 4);
+        REQUIRE_THROWS(t.child(3, 6));
+        REQUIRE_THROWS(t.child(-1, 6));
+        REQUIRE_THROWS(t.child(0, 0));
+
+        t.clear_children();
+        requires_children();
+    }
+#endif
+
     TEST_CASE("tree sizes", "[tree]") {
         auto t = data.t;
         REQUIRE(hg::category(t) == tree_category::partition_tree);

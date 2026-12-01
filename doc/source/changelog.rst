@@ -154,6 +154,10 @@ Unreleased
     ``hg::accumulator_argmax`` and ``T`` otherwise. ``make_accumulator`` of ``hg::accumulator_argmin`` and
     ``hg::accumulator_argmax`` takes the value type and the number of components of the accumulated values
     (``make_accumulator<vectorial, value_t>(storage, row_size)``).
+  - In builds where ``NDEBUG`` is not defined, the children functions of ``hg::tree`` (``children``,
+    ``num_children``, ``child``, ``degree``, ``adjacent_vertices``...) throw an exception when the children relation
+    has not been computed with ``compute_children``, and ``child(i, v)`` throws when ``i`` is not a valid child
+    index of ``v``.
 
 - Higra requires Python 3.10 or newer and NumPy 2.0 or newer. The package metadata now declares the Python
   requirement, so pip refuses to install Higra on older Python versions.

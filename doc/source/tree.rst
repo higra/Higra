@@ -256,7 +256,9 @@ Children relation
 .. important::
 
     In C++ the children relation is only available on request: one must call the function ``compute_children`` prior
-    to calling any of the following functions (otherwise the behaviour is undefined). Computing the children relation
+    to calling any of the following functions, and the adjacency functions of the tree, such as ``degree`` or
+    ``adjacent_vertices``. Otherwise, the behaviour is undefined; in builds where ``NDEBUG`` is not defined (debug
+    builds), these functions throw an exception instead. Computing the children relation
     is a linear time operation that will require in the order of :math:`n + 3m` words of memory where :math:`n` is the number
     of nodes in the tree and :math:`m` is the number of non-leaf nodes (1 word is equal to 64bits on a x64 platform).
 
