@@ -8,6 +8,8 @@
 # The full license is in the file LICENSE, distributed with this software. #
 ############################################################################
 
+import warnings
+
 import higra as hg
 import numpy as np
 
@@ -136,8 +138,19 @@ def bipartite_graph_matching(graph, edge_weights):
         except Exception as e:
             raise TypeError("graph must be an undirected graph or a tuple (sources, targets, num_vertices)", e)
 
-    if len(edge_weights) != num_edges:
-        raise ValueError("edge_weights must have the same length as the number of edges of the graph")
+    edge_weights = np.asarray(edge_weights)
+
+    if edge_weights.ndim != 1 or len(edge_weights) != num_edges:
+        raise ValueError("edge_weights must be a 1d array with the same length as the number of edges of the graph")
+
+    if np.issubdtype(edge_weights.dtype, np.floating):
+        if not np.all(np.isfinite(edge_weights)):
+            raise ValueError("edge_weights must not contain NaN or infinite values")
+        if edge_weights.size > 0:
+            warnings.warn("bipartite_graph_matching: floating point edge weights are truncated to int64, "
+                          "possible loss of precision", RuntimeWarning, stacklevel=2)
+
+    edge_weights = hg.cast_to_dtype(edge_weights, np.int64)
 
     if not check:
         raise ValueError("graph must be bipartite")
@@ -145,17 +158,54 @@ def bipartite_graph_matching(graph, edge_weights):
     if num_edges == 0:
         return np.array([], dtype=np.int64)
 
-    # if edge weights dtype is floating point, emit a warning
-    if np.issubdtype(edge_weights.dtype, np.floating):
-        print("Warning: possible loss of precision, edge weights are casted to int64 for bipartite graph matching")
+    # Shifting all the weights by the same value changes the weight of every matching of a given cardinality by
+    # the same amount. Each unmatched vertex then pays a penalty larger than k * (max - min), where k is an upper
+    # bound on the cardinality of a matching: this is more than any weight saved by matching fewer pairs, so the
+    # cheapest penalized matching is a maximum cardinality matching of minimum weight.
+    lowest_weight = int(edge_weights.min())
+    weight_range = int(edge_weights.max()) - lowest_weight
+    rhs_size = int(np.count_nonzero(coloring))
+    lhs_size = int(num_vertices) - rhs_size
+    penalty = min(lhs_size, rhs_size) * weight_range + 1
 
-    edge_weights = hg.cast_to_dtype(edge_weights, np.int64)
+    # checked before the subtraction below, which therefore cannot overflow
+    _check_matching_domain(num_vertices, penalty)
 
-    very_large_weight = np.max(edge_weights) * 1000
-    # check that very_large_weight is not too large
-    if very_large_weight > 2 ** 60 - 1:
-        raise ValueError("edge weights are too large")
+    return _penalized_bipartite_matching(sources, targets, num_vertices, coloring,
+                                         edge_weights - lowest_weight, penalty)
 
+
+def _check_matching_domain(num_vertices, penalty):
+    """
+    Raise a ValueError if a penalized matching problem with the given number of vertices and penalty is outside the
+    range of costs supported by the solver.
+
+    The solver uses floating point prices: with larger values, it may fail to terminate.
+
+    :param num_vertices: number of vertices of the graph (before augmentation)
+    :param penalty: penalty of an unmatched vertex, larger than or equal to the absolute value of any edge weight
+    """
+    if 2 * int(num_vertices) * int(penalty) > 2 ** 50:
+        raise ValueError("The range of the edge weights is too large for the number of vertices of the graph.")
+
+
+def _penalized_bipartite_matching(sources, targets, num_vertices, coloring, edge_weights, penalty):
+    """
+    Find a matching minimizing the sum of the weights of its edges plus ``penalty`` for each unmatched vertex.
+
+    :param sources: sources of the edges of the bipartite graph
+    :param targets: targets of the edges of the bipartite graph
+    :param num_vertices: number of vertices of the graph
+    :param coloring: a valid coloring of the graph (see :func:`is_bipartite_graph`)
+    :param edge_weights: edge weights (int64), with absolute values smaller than or equal to ``penalty``
+    :param penalty: penalty of an unmatched vertex, an integer greater than or equal to 1
+    :return: the indices of the edges in the matching (int64)
+    """
+    num_edges = len(sources)
+    if num_edges == 0:
+        return np.array([], dtype=np.int64)
+
+    _check_matching_domain(num_vertices, penalty)
 
     # sizes of left and right sets
     rhs_size = np.count_nonzero(coloring)
@@ -163,7 +213,7 @@ def bipartite_graph_matching(graph, edge_weights):
 
     # augmented graph sizes to ensure the existence of a perfect matching
     # each lhs (resp rhs) vertex is duplicated in the rhs (reps lhs) part
-    # an edge of weight very_large_weight is added between the two copies
+    # an edge of weight penalty is added between the two copies
     # each edge of the original graph is duplicated between the mirrored vertices with the same weight
 
     lhs_augmented_size = rhs_size + lhs_size
@@ -191,15 +241,15 @@ def bipartite_graph_matching(graph, edge_weights):
     augmented_targets[:num_edges] = new_targets_ids
     augmented_weights[:num_edges] = edge_weights
 
-    # add edges from lhs vertices to rhs vertices with very large weight
+    # add edges from lhs vertices to rhs vertices with weight penalty
     augmented_sources[num_edges:num_edges + lhs_size] = np.arange(lhs_size)
     augmented_targets[num_edges:num_edges + lhs_size] = np.arange(rhs_augmented_start_id + rhs_size, rhs_augmented_start_id + rhs_size + lhs_size)
-    augmented_weights[num_edges:num_edges + lhs_size] = very_large_weight
+    augmented_weights[num_edges:num_edges + lhs_size] = penalty
 
-    # add edges from rhs vertices to lhs vertices with very large weight
+    # add edges from rhs vertices to lhs vertices with weight penalty
     augmented_sources[num_edges + lhs_size:num_edges + lhs_size + rhs_size] = np.arange(lhs_size, lhs_size + rhs_size)
     augmented_targets[num_edges + lhs_size:num_edges + lhs_size + rhs_size] = np.arange(lhs_augmented_size, lhs_augmented_size + rhs_size)
-    augmented_weights[num_edges + lhs_size:num_edges + lhs_size + rhs_size] = very_large_weight
+    augmented_weights[num_edges + lhs_size:num_edges + lhs_size + rhs_size] = penalty
 
     # add duplicate of original edges between original lhs and rhs mirrors
     augmented_sources[num_edges + lhs_size + rhs_size:num_edges + lhs_size + rhs_size + num_edges] = new_targets_ids - lhs_augmented_size + lhs_size
@@ -211,9 +261,3 @@ def bipartite_graph_matching(graph, edge_weights):
     matched_edges = matched_edges[matched_edges < num_edges]
 
     return matched_edges
-
-
-
-
-
-
