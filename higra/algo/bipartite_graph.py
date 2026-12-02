@@ -96,10 +96,13 @@ def bipartite_graph_matching(graph, edge_weights):
 
     The input graph must be bipartite (see :func:`~higra.is_bipartite_graph`).
 
-    Edge weights are integers of any sign, one per edge. Floating point weights are truncated to ``int64`` and a
-    ``RuntimeWarning`` is emitted; NaN and infinite weights raise a ``ValueError``.
+    Edge weights are integers of any sign, one per edge, given as an array of any integer dtype or as a list of
+    Python integers of any magnitude. Floating point weights are truncated to ``int64`` and a ``RuntimeWarning`` is
+    emitted; NaN, infinite weights, and weights outside the range of ``int64`` after truncation raise a
+    ``ValueError``.
 
-    The range of the weights is limited by the size of the graph: a ``ValueError`` is raised when it is too large.
+    Only the range of the weights matters, not their magnitude. It is limited by the size of the graph: a
+    ``ValueError`` is raised when it is too large.
     Let :math:`|V|` be the number of vertices of the graph, and :math:`w_{min}` and :math:`w_{max}` the smallest and
     largest edge weights. The weights are always accepted if :math:`|V|(|V|(w_{max} - w_{min}) + 2) \\leq 2^{50}`,
     that is, roughly, if the range of the weights multiplied by the square of the number of vertices is below
@@ -130,7 +133,8 @@ def bipartite_graph_matching(graph, edge_weights):
     :param edge_weights: an array or a list containing one weight per edge of the graph
     :return: the indices (``int64``) of the edges of the matching, in no particular order
     :raises ValueError: if the graph is not bipartite, if the number of weights differs from the number of edges,
-            if a weight is NaN or infinite, or if the range of the weights is too large for the size of the graph
+            if a floating point weight is NaN, infinite or outside the range of ``int64``, or if the range of the
+            weights is too large for the size of the graph
     :raises TypeError: if ``graph`` is neither an undirected graph nor a triplet (sources, targets, num_vertices)
     """
 
@@ -153,20 +157,7 @@ def bipartite_graph_matching(graph, edge_weights):
         except Exception as e:
             raise TypeError("graph must be an undirected graph or a tuple (sources, targets, num_vertices)", e)
 
-    edge_weights = np.asarray(edge_weights)
-
-    if edge_weights.ndim != 1 or len(edge_weights) != num_edges:
-        raise ValueError("edge_weights must be a 1d array with the same length as the number of edges of the graph")
-
-    if np.issubdtype(edge_weights.dtype, np.floating):
-        if not np.all(np.isfinite(edge_weights)):
-            raise ValueError("edge_weights must not contain NaN or infinite values")
-        if edge_weights.size > 0:
-            warnings.warn("bipartite_graph_matching: floating point edge weights are truncated to int64, "
-                          "possible loss of precision", RuntimeWarning, stacklevel=2)
-
-    if not np.issubdtype(edge_weights.dtype, np.integer):
-        edge_weights = hg.cast_to_dtype(edge_weights, np.int64)
+    edge_weights = _edge_weights_as_integers(edge_weights, num_edges)
 
     if not check:
         raise ValueError("graph must be bipartite")
@@ -189,13 +180,60 @@ def bipartite_graph_matching(graph, edge_weights):
     # checked before the shift below: the shifted weights are in [0, weight_range] and fit in int64
     _check_matching_domain(num_vertices, penalty)
 
-    if np.issubdtype(edge_weights.dtype, np.unsignedinteger):
+    if edge_weights.dtype == object:
+        # Python integers: the subtraction is exact
+        shifted_weights = (edge_weights - lowest_weight).astype(np.int64)
+    elif np.issubdtype(edge_weights.dtype, np.unsignedinteger):
         # subtracting in the unsigned dtype is exact since every weight is at least lowest_weight
         shifted_weights = (edge_weights - edge_weights.dtype.type(lowest_weight)).astype(np.int64)
     else:
         shifted_weights = edge_weights.astype(np.int64) - lowest_weight
 
     return _penalized_bipartite_matching(sources, targets, num_vertices, coloring, shifted_weights, penalty)
+
+
+def _edge_weights_as_integers(edge_weights, num_edges):
+    """
+    Convert the edge weights given to :func:`bipartite_graph_matching` to integers without changing their order.
+
+    Integer arrays are returned unchanged. Sequences (or object arrays) containing only integers are returned as an
+    object array of Python integers, so that values that do not fit in a NumPy integer dtype are kept exactly.
+    Floating point weights are truncated to int64, with a RuntimeWarning.
+
+    :param edge_weights: edge weights given by the user
+    :param num_edges: number of edges of the graph
+    :return: a 1d array of integers (NumPy integer dtype, or object dtype holding Python integers)
+    """
+    if not isinstance(edge_weights, np.ndarray) or edge_weights.dtype == object:
+        values = np.asarray(edge_weights, dtype=object)
+        if values.ndim == 1 and all(isinstance(v, (int, np.integer)) for v in values):
+            if len(values) != num_edges:
+                raise ValueError("edge_weights must be a 1d array with the same length as the number of edges of "
+                                 "the graph")
+            return np.array([int(v) for v in values], dtype=object)
+        edge_weights = np.asarray(edge_weights)
+        if edge_weights.dtype == object:
+            edge_weights = edge_weights.astype(np.float64)
+
+    if edge_weights.ndim != 1 or len(edge_weights) != num_edges:
+        raise ValueError("edge_weights must be a 1d array with the same length as the number of edges of the graph")
+
+    if np.issubdtype(edge_weights.dtype, np.integer):
+        return edge_weights
+
+    if np.issubdtype(edge_weights.dtype, np.floating):
+        if not np.all(np.isfinite(edge_weights)):
+            raise ValueError("edge_weights must not contain NaN or infinite values")
+        if edge_weights.size == 0:
+            return edge_weights.astype(np.int64)
+        warnings.warn("bipartite_graph_matching: floating point edge weights are truncated to int64, "
+                      "possible loss of precision", RuntimeWarning, stacklevel=3)
+        truncated = np.trunc(edge_weights)
+        if float(truncated.min()) < -2.0 ** 63 or float(truncated.max()) >= 2.0 ** 63:
+            raise ValueError("floating point edge_weights must be in the range of int64 after truncation")
+        return truncated.astype(np.int64)
+
+    return hg.cast_to_dtype(edge_weights, np.int64)
 
 
 def _check_matching_domain(num_vertices, penalty):

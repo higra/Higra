@@ -8,6 +8,7 @@
 # The full license is in the file LICENSE, distributed with this software. #
 ############################################################################
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -342,6 +343,20 @@ class TestBipartiteGraph(unittest.TestCase):
         with self.assertRaises(ValueError):
             hg.bipartite_graph_matching(g, np.array([0, 2 ** 64 - 1], dtype=np.uint64))
 
+        # lists of Python integers are exact, whatever their magnitude
+        for weights, expected in (([2 ** 63, 2 ** 63 - 1], [1]),
+                                  ([2 ** 64 - 1, 2 ** 64 - 2], [1]),
+                                  ([2 ** 70 + 1, 2 ** 70], [1]),
+                                  ([-2 ** 70, -2 ** 70 + 1], [0]),
+                                  ([np.uint64(2 ** 64 - 1), 2 ** 64 - 2], [1])):
+            self.assertEqual(hg.bipartite_graph_matching(g, weights).tolist(), expected, msg=weights)
+        self.assertEqual(hg.bipartite_graph_matching(g, np.array([2 ** 70 + 1, 2 ** 70], dtype=object)).tolist(),
+                         [1])
+        with self.assertRaises(ValueError):
+            hg.bipartite_graph_matching(g, [0, 2 ** 70])
+        with self.assertRaises(ValueError):
+            hg.bipartite_graph_matching(g, [2 ** 70])
+
         # large unsigned weights with a small range keep the maximum cardinality matching of minimum weight
         g = hg.UndirectedGraph(4)
         g.add_edges([0, 1, 2], [1, 2, 3])
@@ -391,8 +406,24 @@ except ValueError:
             edges = hg.bipartite_graph_matching(g, float_weights)
         self.assertEqual(set(edges.tolist()), set(ref_edges.tolist()))
 
-        for bad_value in (np.nan, np.inf, -np.inf):
+        for bad_value in (np.nan, np.inf, -np.inf, 2.0 ** 63, -2.0 ** 63 - 2 ** 11, 1e30, -1e30):
             bad_weights = float_weights.copy()
             bad_weights[2] = bad_value
-            with self.assertRaises(ValueError):
-                hg.bipartite_graph_matching(g, bad_weights)
+            with self.assertRaises(ValueError, msg=bad_value):
+                with self.assertWarns(RuntimeWarning) if np.isfinite(bad_value) else contextlib.nullcontext():
+                    hg.bipartite_graph_matching(g, bad_weights)
+
+        # list mixing floats and integers: float path
+        with self.assertWarns(RuntimeWarning):
+            edges = hg.bipartite_graph_matching(g, [3.5, 1, 6, 0, 10, 2])
+        self.assertEqual(set(edges.tolist()), set(ref_edges.tolist()))
+        with self.assertRaises(ValueError):
+            with self.assertWarns(RuntimeWarning):
+                hg.bipartite_graph_matching(g, [3.5, 1, 6, 0, 10, 2 ** 70])
+
+        # limits of int64 after truncation
+        two_edges = hg.UndirectedGraph(2)
+        two_edges.add_edges([0, 0], [1, 1])
+        with self.assertWarns(RuntimeWarning):
+            edges = hg.bipartite_graph_matching(two_edges, np.array([-2.0 ** 63 + 2 ** 11, -2.0 ** 63]))
+        self.assertEqual(edges.tolist(), [1])
