@@ -13,6 +13,7 @@ import subprocess
 import sys
 import unittest
 
+import networkx as nx
 import numpy as np
 import higra as hg
 
@@ -26,6 +27,106 @@ def _run_isolated(code, timeout=60):
     env["PYTHONPATH"] = package_parent + os.pathsep + env.get("PYTHONPATH", "")
     return subprocess.run([sys.executable, "-c", "import numpy as np\nimport higra as hg\n" + code],
                           cwd=package_parent, env=env, capture_output=True, text=True, timeout=timeout)
+
+
+def _reference_matching(num_vertices, sources, targets, weights):
+    """
+    Cardinality and total weight of a maximum cardinality matching of minimum weight, computed with networkx.
+
+    Among the matchings of maximum cardinality k, maximizing the sum of the weights B - w, equal to k * B minus the
+    sum of the weights w, minimizes the sum of the weights w. With integer weights, networkx computes it exactly.
+    """
+    if len(weights) == 0:
+        return 0, 0
+    b = 2 * max(abs(int(w)) for w in weights) + 1
+    graph = nx.Graph()
+    graph.add_nodes_from(range(num_vertices))
+    for s, t, w in zip(sources, targets, weights):
+        s, t, w = int(s), int(t), int(w)
+        # parallel edges: only the lightest one can be part of a matching of minimum weight
+        if not graph.has_edge(s, t) or w < graph[s][t]["w"]:
+            graph.add_edge(s, t, weight=b - w, w=w)
+    matching = nx.max_weight_matching(graph, maxcardinality=True)
+    return len(matching), sum(graph[u][v]["w"] for u, v in matching)
+
+
+_STRUCTURES = ("random", "blocks", "path", "star", "complete", "parallel")
+_WEIGHT_CLASSES = ("zero", "constant", "small", "wide", "with_zeros", "signed", "negative", "large")
+
+
+def _random_bipartite_graph(rng, structure):
+    """
+    Random bipartite graph with at most 8 vertices on each side, possibly with isolated vertices.
+
+    Vertex ids are shuffled, so that the vertices of a side are not contiguous, and the orientation of each edge
+    is random.
+
+    :return: (sources, targets, num_vertices)
+    """
+    if structure in ("random", "parallel"):
+        lhs_size, rhs_size = rng.integers(0, 9, 2)
+        density = rng.uniform(0.1, 1)
+        edges = [(i, j) for i in range(lhs_size) for j in range(rhs_size) if rng.uniform() < density]
+        if structure == "parallel" and len(edges) > 0:
+            edges += [edges[i] for i in rng.integers(0, len(edges), rng.integers(1, len(edges) + 1))]
+    elif structure == "blocks":
+        lhs_size, rhs_size = rng.integers(2, 9, 2)
+        lhs_split = rng.integers(1, lhs_size)
+        rhs_split = rng.integers(1, rhs_size)
+        density = rng.uniform(0.3, 1)
+        edges = [(i, j) for i in range(lhs_size) for j in range(rhs_size)
+                 if (i < lhs_split) == (j < rhs_split) and rng.uniform() < density]
+    elif structure == "path":
+        lhs_size = rng.integers(1, 9)
+        rhs_size = lhs_size - rng.integers(0, 2)
+        edges = [(i, i) for i in range(rhs_size)] + [(i + 1, i) for i in range(lhs_size - 1)]
+    elif structure == "star":
+        lhs_size, rhs_size = 1, rng.integers(1, 9)
+        edges = [(0, j) for j in range(rhs_size)]
+    else:  # complete
+        lhs_size, rhs_size = rng.integers(0, 9, 2)
+        edges = [(i, j) for i in range(lhs_size) for j in range(rhs_size)]
+
+    num_isolated = rng.integers(0, 3)
+    num_vertices = int(lhs_size + rhs_size + num_isolated)
+    vertex_ids = rng.permutation(num_vertices)
+    sources = np.zeros(len(edges), dtype=np.int64)
+    targets = np.zeros(len(edges), dtype=np.int64)
+    for k, e in enumerate(rng.permutation(len(edges))):
+        i, j = edges[e]
+        sources[k], targets[k] = vertex_ids[i], vertex_ids[lhs_size + j]
+        if rng.uniform() < 0.5:
+            sources[k], targets[k] = targets[k], sources[k]
+    return sources, targets, num_vertices
+
+
+def _random_weights(rng, weight_class, sources, targets, num_vertices):
+    """
+    Random int64 edge weights of the given class for the given graph.
+    """
+    num_edges = len(sources)
+    if weight_class == "zero":
+        return np.zeros(num_edges, dtype=np.int64)
+    if weight_class == "constant":
+        return np.full(num_edges, rng.integers(1, 100), dtype=np.int64)
+    if weight_class == "small":
+        return rng.integers(1, 4, num_edges)
+    if weight_class == "wide":
+        return rng.integers(1, 1001, num_edges)
+    if weight_class == "with_zeros":
+        return rng.integers(0, 3, num_edges)
+    if weight_class == "signed":
+        return rng.integers(-5, 6, num_edges)
+    if weight_class == "negative":
+        return rng.integers(-1000, 0, num_edges)
+    # large: offset of -2^40 and a range close to the largest one accepted for this graph, using
+    # num_vertices // 2 as an upper bound on the size of the smaller side of any coloring
+    max_cardinality = max(1, num_vertices // 2)
+    max_range = ((2 ** 50 // (2 * num_vertices)) - 1) // max_cardinality
+    weights = rng.integers(0, max_range + 1, num_edges)
+    if num_edges >= 2:
+        weights[rng.permutation(num_edges)[:2]] = (0, max_range)
+    return weights - 2 ** 40
 
 
 class TestBipartiteGraph(unittest.TestCase):
@@ -130,6 +231,39 @@ class TestBipartiteGraph(unittest.TestCase):
         self.assert_valid_matching(sources, targets, edges)
         self.assertEqual(len(edges), 1100)
         self.assertEqual(np.sum(weights[edges]), 1100)
+
+    def test_bipartite_graph_matching_networkx(self):
+        """
+        Compare with networkx on 384 random bipartite graphs with at most 8 vertices on each side: 6 structures,
+        8 classes of weights, 8 seeds each, and both forms of graph input.
+
+        On graphs this small, a large enough but incorrect penalty for unmatched vertices still gives maximum
+        cardinality matchings: this sweep does not replace test_bipartite_graph_matching_alternating_path.
+        """
+        num_repetitions = 8
+        seed = 0
+        for structure in _STRUCTURES:
+            for weight_class in _WEIGHT_CLASSES:
+                for _ in range(num_repetitions):
+                    seed += 1
+                    with self.subTest(seed=seed, structure=structure, weights=weight_class):
+                        self.check_against_networkx(np.random.default_rng(seed), structure, weight_class)
+
+    def check_against_networkx(self, rng, structure, weight_class):
+        sources, targets, num_vertices = _random_bipartite_graph(rng, structure)
+        weights = _random_weights(rng, weight_class, sources, targets, num_vertices)
+        num_edges = len(sources)
+        ref_cardinality, ref_weight = _reference_matching(num_vertices, sources, targets, weights)
+
+        graph = hg.UndirectedGraph(num_vertices)
+        graph.add_edges(sources, targets)
+        for edges in (hg.bipartite_graph_matching(graph, weights),
+                      hg.bipartite_graph_matching((sources, targets, num_vertices), weights)):
+            self.assertEqual(edges.dtype, np.int64)
+            self.assertTrue(np.all((edges >= 0) & (edges < num_edges)))
+            self.assert_valid_matching(sources, targets, edges)
+            self.assertEqual(len(edges), ref_cardinality)
+            self.assertEqual(sum(int(w) for w in weights[edges]), ref_weight)
 
     def test_bipartite_graph_matching_negative_weights(self):
         g = hg.UndirectedGraph(2)
