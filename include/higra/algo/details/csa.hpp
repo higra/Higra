@@ -1578,7 +1578,8 @@ setup is free.
                     temp_a->tail = head_lhs_node + tail;
                     temp_a->cost = cost;
                     temp_a->edge_index = i;
-                    if ((cost = abs((int) cost)) > max_cost) max_cost = cost;
+                    const int64_t abs_cost = cost < 0 ? -cost : cost;
+                    if (abs_cost > max_cost) max_cost = abs_cost;
                     temp_a++;
                     lhs_degree[tail]++;
 #ifdef    STORE_REV_ARCS

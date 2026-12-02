@@ -52,6 +52,43 @@ namespace test_bipartite_graph {
         }
     }
 
+    TEST_CASE("bipartite graph matching large weights", "[bipartite_graph]") {
+        const index_t p31 = (index_t) 1 << 31;
+        const index_t p32 = (index_t) 1 << 32;
+
+        for (index_t w: {p31, p32}) {
+            ugraph g(2);
+            add_edge(0, 1, g);
+            array_1d<index_t> weights{w};
+
+            auto edges = bipartite_graph_matching(g, weights);
+
+            REQUIRE(edges.size() == 1);
+            REQUIRE(edges[0] == 0);
+        }
+
+        ugraph g(4);
+        add_edges(array_1d<index_t>{0, 0, 1, 1}, array_1d<index_t>{2, 3, 2, 3}, g);
+        array_1d<index_t> weights{p32 + 1, 1, 1, p32 + 1};
+
+        auto edges = bipartite_graph_matching(g, weights);
+
+        REQUIRE(edges.size() == 2);
+        std::set<index_t> edge_set(edges.begin(), edges.end());
+        REQUIRE(edge_set == std::set<index_t>{1, 2});
+    }
+
+    TEST_CASE("bipartite graph matching negative weight", "[bipartite_graph]") {
+        ugraph g(2);
+        add_edge(0, 1, g);
+        array_1d<index_t> weights{-1};
+
+        auto edges = bipartite_graph_matching(g, weights);
+
+        REQUIRE(edges.size() == 1);
+        REQUIRE(edges[0] == 0);
+    }
+
     TEST_CASE("is bipartite graph depth first empty", "[bipartite_graph]") {
         ugraph g(0);
 
