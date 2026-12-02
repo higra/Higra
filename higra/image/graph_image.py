@@ -8,9 +8,15 @@
 # The full license is in the file LICENSE, distributed with this software. #
 ############################################################################
 
+import math
+
 import higra as hg
+from higra.algo.bipartite_graph import _penalized_bipartite_matching
 from higra.data_cache import _get_attribute, _set_attribute
 import numpy as np
+
+# cost of leaving a pixel of each image unmatched, in multiples of max_distance
+_MATCH_PIXELS_OUTLIER_COST_FACTOR = 1000
 
 
 @hg.argument_helper(hg.CptGridGraph)
@@ -381,6 +387,13 @@ def match_pixels_image_2d(image1, image2, max_distance=0.0075, mode="relative"):
     sources, targets, weights, node_map, num_nodes1, num_nodes2 = \
         hg.cpp._get_bipartite_matching_graph_contour_image_2d(image1 > 0, image2 > 0, max_distance)
 
-    matched_edges = hg.bipartite_graph_matching((sources, targets, num_nodes1 + num_nodes2), (weights * 1000).astype(np.int64))
+    # distances are truncated to integers in units of 10^-3 pixel
+    weights = (weights * 1000).astype(np.int64)
+    # leaving a pixel of each image unmatched costs as much as matching a pair of pixels at distance
+    # _MATCH_PIXELS_OUTLIER_COST_FACTOR * max_distance
+    penalty = max(_MATCH_PIXELS_OUTLIER_COST_FACTOR * math.ceil(1000 * max_distance), 1)
+    # vertices [0, num_nodes1) are the pixels of image1, the following ones are the pixels of image2
+    coloring = np.concatenate((np.zeros(num_nodes1, dtype=np.uint8), np.ones(num_nodes2, dtype=np.uint8)))
+    matched_edges = _penalized_bipartite_matching(sources, targets, num_nodes1 + num_nodes2, coloring, weights, penalty)
 
     return node_map[sources[matched_edges]], node_map[targets[matched_edges]]
