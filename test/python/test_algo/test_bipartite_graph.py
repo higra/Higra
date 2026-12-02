@@ -319,6 +319,36 @@ class TestBipartiteGraph(unittest.TestCase):
             hg.bipartite_graph_matching((sources, targets, num_vertices),
                                         np.array([0, max_range + 1], dtype=np.int64))
 
+    def test_bipartite_graph_matching_integer_dtypes(self):
+        # two parallel edges: the lighter one must be returned, whatever the integer dtype and the magnitude
+        g = hg.UndirectedGraph(2)
+        g.add_edges([0, 0], [1, 1])
+        cases = [
+            (np.uint64, [2 ** 64 - 1, 2 ** 64 - 2], [1]),
+            (np.uint64, [2 ** 63, 2 ** 63 - 1], [1]),
+            (np.uint64, [2 ** 63 - 1, 2 ** 63], [0]),
+            (np.int64, [-2 ** 63, -2 ** 63 + 1], [0]),
+            (np.int64, [2 ** 63 - 1, 2 ** 63 - 2], [1]),
+            (np.uint32, [2 ** 32 - 1, 2 ** 31], [1]),
+            (np.uint8, [255, 0], [1]),
+            (np.int8, [127, -128], [1]),
+            (np.int8, [-128, 127], [0]),
+        ]
+        for dtype, weights, expected in cases:
+            edges = hg.bipartite_graph_matching(g, np.array(weights, dtype=dtype))
+            self.assertEqual(edges.tolist(), expected, msg=(dtype, weights))
+
+        # the range, not the magnitude, is limited: [0, 2^64 - 1] is too large, even for this graph
+        with self.assertRaises(ValueError):
+            hg.bipartite_graph_matching(g, np.array([0, 2 ** 64 - 1], dtype=np.uint64))
+
+        # large unsigned weights with a small range keep the maximum cardinality matching of minimum weight
+        g = hg.UndirectedGraph(4)
+        g.add_edges([0, 1, 2], [1, 2, 3])
+        offset = 2 ** 63 + 5
+        edges = hg.bipartite_graph_matching(g, np.array([offset + 3, offset, offset + 3], dtype=np.uint64))
+        self.assertEqual(set(edges.tolist()), {0, 2})
+
     def test_bipartite_graph_matching_weight_range_large_graph(self):
         # balanced graph with 1000 vertices, a perfect matching, and weights in [0, 10^14)
         code = """

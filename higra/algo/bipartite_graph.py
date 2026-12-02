@@ -165,7 +165,8 @@ def bipartite_graph_matching(graph, edge_weights):
             warnings.warn("bipartite_graph_matching: floating point edge weights are truncated to int64, "
                           "possible loss of precision", RuntimeWarning, stacklevel=2)
 
-    edge_weights = hg.cast_to_dtype(edge_weights, np.int64)
+    if not np.issubdtype(edge_weights.dtype, np.integer):
+        edge_weights = hg.cast_to_dtype(edge_weights, np.int64)
 
     if not check:
         raise ValueError("graph must be bipartite")
@@ -174,20 +175,27 @@ def bipartite_graph_matching(graph, edge_weights):
         return np.array([], dtype=np.int64)
 
     # Shifting all the weights by the same value changes the weight of every matching of a given cardinality by
-    # the same amount. Each unmatched vertex then pays a penalty larger than k * (max - min), where k is an upper
-    # bound on the cardinality of a matching: this is more than any weight saved by matching fewer pairs, so the
-    # cheapest penalized matching is a maximum cardinality matching of minimum weight.
+    # the same amount. In the penalized problem (see _penalized_bipartite_matching), each matched edge gains
+    # penalty - weight. The shifted weights are in [0, max - min] and penalty > k * (max - min), where k is an
+    # upper bound on the cardinality of a matching: one more edge gains more than any weight saved on the at most
+    # k other edges, so the best penalized matching is a maximum cardinality matching of minimum weight.
+    # The extrema are taken on the original integer values, before any conversion.
     lowest_weight = int(edge_weights.min())
     weight_range = int(edge_weights.max()) - lowest_weight
     rhs_size = int(np.count_nonzero(coloring))
     lhs_size = int(num_vertices) - rhs_size
     penalty = min(lhs_size, rhs_size) * weight_range + 1
 
-    # checked before the subtraction below, which therefore cannot overflow
+    # checked before the shift below: the shifted weights are in [0, weight_range] and fit in int64
     _check_matching_domain(num_vertices, penalty)
 
-    return _penalized_bipartite_matching(sources, targets, num_vertices, coloring,
-                                         edge_weights - lowest_weight, penalty)
+    if np.issubdtype(edge_weights.dtype, np.unsignedinteger):
+        # subtracting in the unsigned dtype is exact since every weight is at least lowest_weight
+        shifted_weights = (edge_weights - edge_weights.dtype.type(lowest_weight)).astype(np.int64)
+    else:
+        shifted_weights = edge_weights.astype(np.int64) - lowest_weight
+
+    return _penalized_bipartite_matching(sources, targets, num_vertices, coloring, shifted_weights, penalty)
 
 
 def _check_matching_domain(num_vertices, penalty):
@@ -198,7 +206,8 @@ def _check_matching_domain(num_vertices, penalty):
     The solver uses floating point prices: with larger values, it may fail to terminate.
 
     :param num_vertices: number of vertices of the graph (before augmentation)
-    :param penalty: penalty of an unmatched vertex, larger than or equal to the absolute value of any edge weight
+    :param penalty: penalty given to :func:`_penalized_bipartite_matching`, larger than or equal to the absolute
+           value of any edge weight
     """
     if 2 * int(num_vertices) * int(penalty) > 2 ** 50:
         raise ValueError("The range of the edge weights is too large for the number of vertices of the graph.")
@@ -206,14 +215,20 @@ def _check_matching_domain(num_vertices, penalty):
 
 def _penalized_bipartite_matching(sources, targets, num_vertices, coloring, edge_weights, penalty):
     """
-    Find a matching minimizing the sum of the weights of its edges plus ``penalty`` for each unmatched vertex.
+    Find a matching :math:`M` minimizing :math:`\\sum_{e \\in M} (w(e) - penalty)`: matching an edge is worth
+    ``penalty`` minus its weight, and an edge whose weight is larger than ``penalty`` is never worth matching.
+
+    Equivalently, it minimizes :math:`2 \\sum_{e \\in M} w(e) + penalty \\times U`, where :math:`U` is the number of
+    unmatched vertices: in the augmented graph, each matched edge is used twice (original and mirror) and each
+    unmatched vertex uses its dummy edge of weight ``penalty``. Leaving one vertex of each side unmatched thus costs
+    as much as matching an edge of weight ``penalty``.
 
     :param sources: sources of the edges of the bipartite graph
     :param targets: targets of the edges of the bipartite graph
     :param num_vertices: number of vertices of the graph
     :param coloring: a valid coloring of the graph (see :func:`is_bipartite_graph`)
     :param edge_weights: edge weights (int64), with absolute values smaller than or equal to ``penalty``
-    :param penalty: penalty of an unmatched vertex, an integer greater than or equal to 1
+    :param penalty: weight of the dummy edge of an unmatched vertex, an integer greater than or equal to 1
     :return: the indices of the edges in the matching (int64)
     """
     num_edges = len(sources)

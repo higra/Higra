@@ -264,7 +264,8 @@ Unreleased
   matching, notably on large graphs or when every weight was zero or negative, and the process could crash for some
   weights (all zero, :math:`2^{31}`, :math:`2^{32}`, or very large values). Weight ranges too large for the size of
   the graph raise ``ValueError``, and floating point weights emit a ``RuntimeWarning`` when they are truncated to
-  integers. Weights can be given as a list.
+  integers. Weights can be given as a list. Unsigned integer weights of :math:`2^{63}` or more are handled exactly;
+  they were previously converted to negative values, which gave a wrong matching or a ``ValueError``.
 
 - Fix :func:`~higra.match_pixels_image_2d`, which crashed when every matchable pair of pixels was at distance 0 (for
   example, images smaller than about 94 × 94 pixels with the default ``max_distance``). The cost of leaving pixels
