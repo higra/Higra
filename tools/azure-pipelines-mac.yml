@@ -34,7 +34,7 @@ jobs:
       - script: |
           conda config --set always_yes yes --set changeps1 no
           conda update -q conda
-          conda install cmake scikit-learn -c conda-forge
+          conda install cmake scikit-learn networkx -c conda-forge
         displayName: Install python packages
 
       - script: |

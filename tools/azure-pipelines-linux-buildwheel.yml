@@ -60,7 +60,7 @@ jobs:
       - script: |
           set -e
           unset CFLAGS CXXFLAGS CPPFLAGS PYTHONPATH
-          python -m pip install "$(Pipeline.Workspace)"/abi-wheels/*.whl scipy scikit-learn auditwheel
+          python -m pip install "$(Pipeline.Workspace)"/abi-wheels/*.whl scipy scikit-learn networkx auditwheel
           sha256sum "$(Pipeline.Workspace)"/abi-wheels/*.whl
           python -m auditwheel show "$(Pipeline.Workspace)"/abi-wheels/*.whl
           python "$(Build.SourcesDirectory)/tools/check_extension_abi.py" --cxx g++-11 --extra-flag=-O2

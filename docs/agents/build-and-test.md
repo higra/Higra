@@ -14,10 +14,10 @@ Provide a C++17 compiler, CMake, Git, and Python with development headers (and
 NumPy to run the tests). The project does not set a compiler-version minimum. GCC 11 is a
 regression CI target for the CASF exported-tree declaration, alongside current
 GCC and Clang jobs; it does not define the oldest supported compiler. The full
-Python suite additionally uses SciPy and scikit-learn:
+Python suite additionally uses SciPy, scikit-learn and networkx:
 
 ```bash
-python -m pip install numpy scipy scikit-learn
+python -m pip install numpy scipy scikit-learn networkx
 ```
 
 This installs test dependencies, not Higra. Installing released Higra is not a
