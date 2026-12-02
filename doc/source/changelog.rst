@@ -260,6 +260,18 @@ Unreleased
     return a one-dimensional array with one value per node.
   - ``fragmentation_curve::optimal_score()`` returns NaN when a score of the curve is NaN.
 
+- Fix :func:`~higra.bipartite_graph_matching`: the result could contain fewer edges than a maximum cardinality
+  matching, notably on large graphs or when every weight was zero or negative, and the process could crash for some
+  weights (all zero, :math:`2^{31}`, :math:`2^{32}`, or very large values). Weight ranges too large for the size of
+  the graph raise ``ValueError``, and floating point weights emit a ``RuntimeWarning`` when they are truncated to
+  integers. Weights can be given as a list.
+
+- Fix :func:`~higra.match_pixels_image_2d`, which crashed when every matchable pair of pixels was at distance 0 (for
+  example, images smaller than about 94 × 94 pixels with the default ``max_distance``). The cost of leaving pixels
+  unmatched is now derived from ``max_distance`` instead of the largest distance between matchable pixels. As a
+  result, the returned pairs may differ when several matchings are equally good, and in some configurations the
+  number of matched pixels may differ.
+
 - Build: NumPy is no longer needed to compile Higra or its extensions, only to run them. The CMake option
   ``USE_SIMD`` has no effect anymore and is deprecated. With multi-configuration generators (Visual Studio,
   Xcode, Ninja Multi-Config), traces (``HG_ENABLE_TRACE``) are enabled in every configuration except Release,

@@ -81,9 +81,12 @@ def is_bipartite_graph(graph, return_coloring=True):
 
 def bipartite_graph_matching(graph, edge_weights):
     """
-    The bipartite graph matching problem is to find a maximum cardinality matching with minimum weight in a bipartite graph.
+    Computes a maximum cardinality matching of minimum weight in a bipartite graph.
 
-    This function returns the list of edge indices of the matching.
+    A matching is a set of edges such that no two edges share a vertex. Among the matchings of the graph that contain
+    the largest possible number of edges, this function returns one whose sum of edge weights is minimal.
+    The two sides of the graph may have different sizes and the graph does not need to have a perfect matching:
+    some vertices may remain unmatched.
 
     The input graph can either be:
 
@@ -91,32 +94,44 @@ def bipartite_graph_matching(graph, edge_weights):
        - a triplet of two arrays and an integer (sources, targets, num_vertices)
          defining all the edges of the graph and its number of vertices
 
-    The input graph must be a bipartite graph.
+    The input graph must be bipartite (see :func:`~higra.is_bipartite_graph`).
 
-    Edge weights should be of integral type, otherwise they are casted to int64,
-    a warning is emitted, and a possible loss of precision may occur.
+    Edge weights are integers of any sign, one per edge. Floating point weights are truncated to ``int64`` and a
+    ``RuntimeWarning`` is emitted; NaN and infinite weights raise a ``ValueError``.
 
-    This function is implemented using the CSA library by Andrew V. Goldberg and Robert Kennedy see `https://github.com/rick/CSA <https://github.com/rick/CSA>`_ .
-    It is based on a push-relabel method.
+    The range of the weights is limited by the size of the graph: a ``ValueError`` is raised when it is too large.
+    Let :math:`|V|` be the number of vertices of the graph, and :math:`w_{min}` and :math:`w_{max}` the smallest and
+    largest edge weights. The weights are always accepted if :math:`|V|(|V|(w_{max} - w_{min}) + 2) \\leq 2^{50}`,
+    that is, roughly, if the range of the weights multiplied by the square of the number of vertices is below
+    :math:`10^{15}`. For example, a graph with 20,000 vertices accepts any range of weights up to about
+    :math:`2.8 \\times 10^6`. Graphs whose two sides have very different sizes accept larger ranges. Larger weights
+    must be rescaled first.
+
+    This function is implemented using the CSA library by Andrew V. Goldberg and Robert Kennedy, see
+    `https://github.com/rick/CSA <https://github.com/rick/CSA>`_. It is based on a push-relabel method.
 
     :Examples:
 
     Example with an undirected graph:
 
-        >>> g = hg.UndirectedGraph(6)
+        >>> g = hg.UndirectedGraph(7)
         >>> g.add_edges([5, 5, 1, 1, 4, 6], [2, 3, 2, 3, 0, 0])
-        >>> weights = [1, 2, 2, 5, 8, 5]
-        >>> hg.bipartite_graph_matching(g, weights)
+        >>> weights = np.asarray([1, 2, 2, 5, 8, 5])
+        >>> np.sort(hg.bipartite_graph_matching(g, weights))
         array([1, 2, 5])
 
     Example with a list of edges:
 
-        >>> hg.bipartite_graph_matching(([5, 5, 1, 1, 4, 6], [2, 3, 2, 3, 0, 0], 7), [1, 2, 2, 5, 8, 5])
+        >>> np.sort(hg.bipartite_graph_matching(([5, 5, 1, 1, 4, 6], [2, 3, 2, 3, 0, 0], 7), [1, 2, 2, 5, 8, 5]))
         array([1, 2, 5])
 
-    :param graph: an undirected graph or a triplet of two arrays and an integer (sources, targets, num_vertices), must be bipartite
-    :param edge_weights: edge weights of the graph
-    :return: the list of edge indices of the matching
+    :param graph: an undirected graph or a triplet of two arrays and an integer (sources, targets, num_vertices),
+           must be bipartite
+    :param edge_weights: an array or a list containing one weight per edge of the graph
+    :return: the indices (``int64``) of the edges of the matching, in no particular order
+    :raises ValueError: if the graph is not bipartite, if the number of weights differs from the number of edges,
+            if a weight is NaN or infinite, or if the range of the weights is too large for the size of the graph
+    :raises TypeError: if ``graph`` is neither an undirected graph nor a triplet (sources, targets, num_vertices)
     """
 
     check, coloring = is_bipartite_graph(graph)
