@@ -138,14 +138,25 @@ namespace hg {
     /**
      * @brief Bipartite graph matching
      *
-     * The bipartite graph matching problem is to find a maximum cardinality matching with minimum weight in a bipartite graph.
+     * Computes a perfect matching of minimum weight in a balanced bipartite graph.
      *
-     * The input graph must be a balanced bipartite graph, i.e. the number of vertices in each side must be equal.
-     * Moreover, the left hand side must be composed of the vertices 0 to num_vertices(graph)/2 - 1 and
-     * the right hand side of the vertices num_vertices(graph)/2 to num_vertices(graph) - 1.
-     * A perfect match must exist in the graph or this function might never terminate or return an incorrect result.
+     * Let n be the number of vertices of the graph. The left hand side is composed of the vertices 0 to n/2 - 1 and
+     * the right hand side of the vertices n/2 to n - 1. Edge weights must be of integral type.
      *
-     * Edge weights must be of integral type.
+     * The input must satisfy the following preconditions:
+     *
+     *  - n is even and every edge links a vertex of the left hand side to a vertex of the right hand side
+     *    (checked: an exception is thrown otherwise);
+     *  - a perfect matching exists in the graph;
+     *  - every vertex has at least one incident edge;
+     *  - the edge weights are not all equal to zero;
+     *  - n * max(|w|) <= 2^50, where max(|w|) is the largest absolute value of the edge weights.
+     *
+     * Only the first precondition is checked. If any other precondition is violated, the behaviour is undefined:
+     * the function may crash, never terminate, or return an incorrect result.
+     *
+     * The Python function ``bipartite_graph_matching`` accepts arbitrary bipartite graphs: it
+     * returns a maximum cardinality matching of minimum weight.
      *
      * This function is implemented using the CSA library by Andrew V. Goldberg and Robert Kennedy.
      * It is based on a push-relabel method.
@@ -153,7 +164,7 @@ namespace hg {
      * @tparam graph_t type of the input graph
      * @tparam T type of the weights
      * @param graph input graph
-     * @param xedge_weights edge weights
+     * @param weights edge weights
      * @return the indices of the edges in the matching
      */
     template<typename graph_t, typename T>

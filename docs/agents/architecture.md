@@ -126,8 +126,9 @@ construction remain object-owned. Pickles support current-version round trips;
 do not add legacy metadata migration.
 
 NumPy is required. SciPy and scikit-learn support selected graph APIs and are
-needed by the full Python tests. Plotting checks for optional SciPy/Matplotlib
-availability. SciPy linkage conversion includes C++ code and is not merely a
+needed by the full Python tests. The full Python tests also use networkx as a
+reference implementation; Higra itself does not depend on it. Plotting checks
+for optional SciPy/Matplotlib availability. SciPy linkage conversion includes C++ code and is not merely a
 call into SciPy.
 
 ## Sources versus artifacts

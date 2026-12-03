@@ -16,7 +16,7 @@ jobs:
       CIBW_BUILD: ${{ parameters.CIBW_BUILD }}
       CIBW_SKIP: '*win32'
       CIBW_BUILD_VERBOSITY: '1'
-      CIBW_TEST_COMMAND: python -m pip install scipy scikit-learn && python -c "import unittest;result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover(r'{project}/test/python/'));exit(0 if result.wasSuccessful() else 1)"
+      CIBW_TEST_COMMAND: python -m pip install scipy scikit-learn networkx && python -c "import unittest;result=unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.discover(r'{project}/test/python/'));exit(0 if result.wasSuccessful() else 1)"
 
     timeoutInMinutes: 60
     steps:
