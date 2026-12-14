@@ -47,28 +47,66 @@ namespace hg {
     }
 
     /**
-     * Computes a hierarchical watershed for the given regional attribute.
+     * Compute the watershed hierarchy of the given edge weighted graph for a user defined regional attribute.
      *
-     * The algorithm used is described in:
+     * A *minimum* of an edge weighted graph \f$(G, w)\f$ is a connected subgraph of \f$G\f$ with at least one edge,
+     * whose edges all have the same weight \f$k\f$, and such that every other edge with an extremity in this subgraph
+     * has a weight strictly greater than \f$k\f$. A watershed segmentation of \f$(G, w)\f$ divides its vertices into
+     * *catchment basins*, one per minimum: the regions obtained by flooding the graph from its minima. When the graph
+     * has plateaus that are not minima, several watershed segmentations exist: one of them is used.
      *
-     *   Laurent Najman, Jean Cousty, Benjamin Perret:
-     *   Playing with Kruskal: Algorithms for Morphological Trees in Edge-Weighted Graphs. ISMM 2013: 135-146
+     * The importance of each minimum is measured by its *extinction value* for a regional attribute, such as the area
+     * or the volume. Flood the graph from its minima, level by level, by increasing edge weight: at each level
+     * \f$\lambda\f$, the regions flooded from the minima that become connected by edges of weight \f$\lambda\f$ merge.
+     * The region with the largest attribute value, computed just before the level \f$\lambda\f$, absorbs the other ones
+     * (ties are broken arbitrarily): in each absorbed region, the minimum that survived goes extinct, and its
+     * extinction value is the attribute value of this region. Only the most important minimum never goes extinct.
      *
-     * The regional attribute is specified by an attribute functor, that is a function that
-     *   - takes 2 input parameter: a binary partition tree, the altitudes of its nodes;
-     *   - returns an 1d array giving the attribute value for each node of the input tree.
-     * The computed regional attribute must be scalar, positive and increasing
-     * (the attribute value of a node is smaller than or equal to the attribute value of its parent).
-     * A ``std::runtime_error`` is thrown if the result of the attribute functor is not a 1d array with one value per
-     * node of the binary partition tree.
+     * The watershed hierarchy for this attribute is the hierarchy of watershed segmentations obtained by removing the
+     * minima one by one, by increasing extinction value:
      *
-     * @tparam graph_t
-     * @tparam T
-     * @tparam F
-     * @param graph: input graph
-     * @param xedge_weights: input graph edge weights
-     * @param attribute_functor: function that computes the attribute value from a tree and its node altitudes
-     * @return a node_weighted_tree
+     * - the regions of altitude 0 are the catchment basins of a watershed segmentation, one per minimum; and
+     * - when a minimum goes extinct, its region is merged with a neighboring region, and the new region has an altitude
+     *   equal to the extinction value of this minimum.
+     *
+     * The definition of hierarchical watersheds follows the one given in:
+     *
+     * J. Cousty, L. Najman. "Incremental algorithm for hierarchical minimum spanning forests and saliency of watershed
+     * cuts" (https://hal-upec-upem.archives-ouvertes.fr/hal-00622505/document). ISMM 2011: 272-283.
+     *
+     * The attribute is computed by attribute_functor. This function takes two arguments: the binary partition tree by
+     * altitude ordering of the graph (see bpt_canonical), and the altitudes of its nodes (a 1d array of the same
+     * element type as edge_weights). It returns a 1d array with the attribute value of each node of this tree. The
+     * regions of the flooding are the nodes of this tree whose altitude differs from the altitude of their parent: the
+     * values of the other nodes are not used. The attribute must be positive and increasing: the attribute value of a
+     * node must be smaller than or equal to the attribute value of its parent. A std::runtime_error is thrown if the
+     * result of the attribute functor is not a 1d array with one value per node of the tree.
+     *
+     * The resulting hierarchy is a binary tree, with \f$|V| - 1\f$ non-leaf nodes, in which consecutive nodes may have
+     * the same altitude (see canonize_hierarchy to remove them). The graph must be connected, otherwise an exception is
+     * raised.
+     *
+     * Complexity: The algorithm used is described in:
+     *
+     * Laurent Najman, Jean Cousty, Benjamin Perret. "Playing with Kruskal: Algorithms for Morphological Trees in
+     * Edge-Weighted Graphs" (https://hal.archives-ouvertes.fr/file/index/docid/798621/filename/ismm2013-algo.pdf). ISMM
+     * 2013: 135-146.
+     *
+     * The computation takes \f$\mathcal{O}(m\log(m))\f$ time, where \f$m\f$ is the number of edges of the graph
+     * (computation of two binary partition trees by altitude ordering, dominated by the sort of the edge weights), plus
+     * the time taken by attribute_functor, which is called once.
+     *
+     * @tparam graph_t graph type
+     * @tparam T element type of edge_weights
+     * @tparam F type of attribute_functor
+     * @param graph input graph, connected
+     * @param edge_weights edge weights of the input graph (1d array with one element per edge)
+     * @param attribute_functor function computing the regional attribute on a binary partition tree from the tree and
+     *     its node altitudes
+     * @return a node_weighted_tree_and_mst structure composed of the binary tree, its node altitudes (a 1d array with
+     *     one element per node of the tree, of the element type of the attribute values), and a mst_edge_map whose
+     *     values are edge indices of the minimum spanning tree subgraph_spanning(graph, bpt_canonical(graph,
+     *     edge_weights).mst_edge_map), not of graph
      */
     template<typename graph_t, typename T, typename F>
     auto watershed_hierarchy_by_attribute(
@@ -102,32 +140,64 @@ namespace hg {
     };
 
     /**
-     * Computes a hierarchical watershed for the given minima ordering.
+     * Compute the watershed hierarchy of the given edge weighted graph for the given ordering of its minima.
      *
-     * The algorithm used is described in:
+     * A *minimum* of an edge weighted graph \f$(G, w)\f$ is a connected subgraph of \f$G\f$ with at least one edge,
+     * whose edges all have the same weight \f$k\f$, and such that every other edge with an extremity in this subgraph
+     * has a weight strictly greater than \f$k\f$. A watershed segmentation of \f$(G, w)\f$ divides its vertices into
+     * *catchment basins*, one per minimum: the regions obtained by flooding the graph from its minima. When the graph
+     * has plateaus that are not minima, several watershed segmentations exist: one of them is used.
      *
-     *   Laurent Najman, Jean Cousty, Benjamin Perret:
-     *   Playing with Kruskal: Algorithms for Morphological Trees in Edge-Weighted Graphs. ISMM 2013: 135-146
+     * The minima of \f$(G, w)\f$ are ordered by their rank, from 1 for the least important minimum to \f$n\f$ for the
+     * most important one, where \f$n\f$ is the number of minima. The watershed hierarchy for this ordering is the
+     * hierarchy of watershed segmentations obtained by removing the minima one by one, by increasing rank:
      *
+     * - the regions of altitude 0 are the catchment basins of a watershed segmentation, one per minimum; and
+     * - when the minimum of rank \f$i\f$ is removed, its region is merged with a neighboring region, and the new region
+     *   has an altitude equal to \f$i\f$.
      *
-     * The ranking ranking of the minima of the given edge weighted graph (G,w) is given as vertex weights with values in
-     * {0..n} with n the number of minima of (G,w). It must satisfy the following pre-conditions:
-     *   - each minimum of (G,w) contains at least one non zero vertex,
-     *   - all non zero vertices in a minimum have the same weight,
-     *   - there is no non zero value vertex outside minima, and
-     *   - no two minima contain non zero vertices with the same weight.
+     * This definition follows the ones given in:
      *
-     * The altitude associated to each minimum is a non decreasing 1d array of size n + 1 with non negative values.
-     * Note that the first entry of the minima altitudes array, ie. the value at index 0, does not represent a minimum and
-     * its value should be 0.
+     * J. Cousty, L. Najman. "Incremental algorithm for hierarchical minimum spanning forests and saliency of watershed
+     * cuts" (https://hal-upec-upem.archives-ouvertes.fr/hal-00622505/document). ISMM 2011: 272-283.
      *
-     * @tparam graph_t
-     * @tparam T1
-     * @tparam T2
-     * @param graph: input graph
-     * @param xedge_weights: input graph edge weights
-     * @param xminima_ranks: input graph vertex weights containing the rank of each minima of the input edge weighted graph
-     * @return a node_weighted_tree
+     * J. Cousty, L. Najman, B. Perret. "Constructive links between some morphological hierarchies on edge-weighted
+     * graphs" (https://hal.archives-ouvertes.fr/file/index/docid/806851/filename/ismm2013.pdf). ISMM 2013: 86-97.
+     *
+     * The ranks are given by minima_ranks, an array of non-negative integers with one value per vertex of the graph,
+     * such that:
+     *
+     * - each minimum contains exactly one vertex with a non-zero value, which is the rank of this minimum;
+     * - all the other vertices have the value 0; and
+     * - two different minima have different ranks.
+     *
+     * Only one vertex of each minimum must be given its rank: if several vertices of a minimum have a non-zero value,
+     * the result can be wrong (a minimum can be split into several catchment basins).
+     *
+     * The resulting hierarchy is a binary tree, with \f$|V| - 1\f$ non-leaf nodes, in which consecutive nodes may have
+     * the same altitude (see canonize_hierarchy to remove them). The graph must be connected, otherwise an exception is
+     * raised.
+     *
+     * Complexity: The algorithm used is adapted from the algorithm described in:
+     *
+     * Laurent Najman, Jean Cousty, Benjamin Perret. "Playing with Kruskal: Algorithms for Morphological Trees in
+     * Edge-Weighted Graphs" (https://hal.archives-ouvertes.fr/file/index/docid/798621/filename/ismm2013-algo.pdf). ISMM
+     * 2013: 135-146.
+     *
+     * The computation takes \f$\mathcal{O}(m\log(m))\f$ time, where \f$m\f$ is the number of edges of the graph
+     * (computation of two binary partition trees by altitude ordering, dominated by the sort of the edge weights).
+     *
+     * @tparam graph_t graph type
+     * @tparam T1 element type of edge_weights
+     * @tparam T2 element type of minima_ranks, an integral type
+     * @param graph input graph, connected
+     * @param edge_weights edge weights of the input graph (1d array with one element per edge)
+     * @param minima_ranks rank of each minimum, given on exactly one of its vertices, and 0 for all the other vertices
+     *     (1d array of non-negative integers with one element per vertex)
+     * @return a node_weighted_tree_and_mst structure composed of the binary tree, its node altitudes (a 1d array with
+     *     one element per node of the tree, of the same element type as minima_ranks), and a mst_edge_map whose values
+     *     are edge indices of the minimum spanning tree subgraph_spanning(graph, bpt_canonical(graph,
+     *     edge_weights).mst_edge_map), not of graph
      */
     template<typename graph_t, typename T1, typename T2>
     auto watershed_hierarchy_by_minima_ordering(
@@ -155,6 +225,33 @@ namespace hg {
         return bpt_canonical(mst, mst_edge_weights);
     };
 
+    /**
+     * Compute the watershed hierarchy by area of the given edge weighted graph.
+     *
+     * This is the watershed hierarchy for the regional attribute area (see watershed_hierarchy_by_attribute for the
+     * definition of a watershed hierarchy): the importance of a minimum is the area of the region flooded from it when
+     * this region meets a region of larger or equal area (ties are broken arbitrarily).
+     *
+     * The area of a region is the sum of the areas of its vertices (see attribute_area). The areas of the vertices are
+     * given by vertex_area and must be positive. If vertex_area is omitted, each vertex has an area of 1.
+     *
+     * The resulting hierarchy is a binary tree, with \f$|V| - 1\f$ non-leaf nodes, in which consecutive nodes may have
+     * the same altitude (see canonize_hierarchy to remove them).
+     *
+     * Complexity: The computation takes \f$\mathcal{O}(m\log(m))\f$ time, where \f$m\f$ is the number of edges of the
+     * graph (see watershed_hierarchy_by_attribute).
+     *
+     * @tparam graph_t graph type
+     * @tparam T1 element type of edge_weights
+     * @tparam T2 element type of vertex_area
+     * @param graph input graph, connected
+     * @param edge_weights edge weights of the input graph (1d array with one element per edge)
+     * @param vertex_area positive areas of the vertices of the input graph (1d array with one element per vertex;
+     *     default: 1 for each vertex)
+     * @return a node_weighted_tree_and_mst structure composed of the binary tree, its node altitudes (a 1d array with
+     *     one element per node of the tree, of the same element type as vertex_area, or index_t if vertex_area is
+     *     omitted), and a mst_edge_map (see watershed_hierarchy_by_attribute)
+     */
     template<typename graph_t, typename T1, typename T2>
     auto watershed_hierarchy_by_area(
             const graph_t &graph,
@@ -177,6 +274,34 @@ namespace hg {
         return watershed_hierarchy_by_area(graph, xedge_weights, vertex_area);
     };
 
+    /**
+     * Compute the watershed hierarchy by volume of the given edge weighted graph.
+     *
+     * This is the watershed hierarchy for the regional attribute volume (see watershed_hierarchy_by_attribute for the
+     * definition of a watershed hierarchy): the importance of a minimum is the volume of the region flooded from it
+     * when this region meets a region of larger or equal volume (ties are broken arbitrarily).
+     *
+     * The volume of a region flooded up to the level \f$\lambda\f$ is the quantity of water it contains: each vertex
+     * contributes its area times the difference between \f$\lambda\f$ and the level of the vertex, which is the
+     * smallest weight of its incident edges (see attribute_volume). The areas of the vertices are given by vertex_area
+     * and must be positive. If vertex_area is omitted, each vertex has an area of 1.
+     *
+     * The resulting hierarchy is a binary tree, with \f$|V| - 1\f$ non-leaf nodes, in which consecutive nodes may have
+     * the same altitude (see canonize_hierarchy to remove them).
+     *
+     * Complexity: The computation takes \f$\mathcal{O}(m\log(m))\f$ time, where \f$m\f$ is the number of edges of the
+     * graph (see watershed_hierarchy_by_attribute).
+     *
+     * @tparam graph_t graph type
+     * @tparam T1 element type of edge_weights
+     * @tparam T2 element type of vertex_area
+     * @param graph input graph, connected
+     * @param edge_weights edge weights of the input graph (1d array with one element per edge)
+     * @param vertex_area positive areas of the vertices of the input graph (1d array with one element per vertex;
+     *     default: 1 for each vertex)
+     * @return a node_weighted_tree_and_mst structure composed of the binary tree, its node altitudes (a 1d array of
+     *     doubles with one element per node of the tree), and a mst_edge_map (see watershed_hierarchy_by_attribute)
+     */
     template<typename graph_t, typename T1, typename T2>
     auto watershed_hierarchy_by_volume(
             const graph_t &graph,
@@ -199,6 +324,28 @@ namespace hg {
         return watershed_hierarchy_by_volume(graph, xedge_weights, vertex_area);
     };
 
+    /**
+     * Compute the watershed hierarchy by dynamics of the given edge weighted graph.
+     *
+     * This is the watershed hierarchy for the regional attribute dynamics (see watershed_hierarchy_by_attribute for the
+     * definition of a watershed hierarchy): the importance of a minimum is its dynamics, that is the difference between
+     * the level at which the region flooded from it meets a region flooded from a deeper minimum, or from a minimum of
+     * the same depth (ties are broken arbitrarily), and the level of the minimum (see attribute_dynamics).
+     *
+     * The resulting hierarchy is a binary tree, with \f$|V| - 1\f$ non-leaf nodes, in which consecutive nodes may have
+     * the same altitude (see canonize_hierarchy to remove them).
+     *
+     * Complexity: The computation takes \f$\mathcal{O}(m\log(m))\f$ time, where \f$m\f$ is the number of edges of the
+     * graph (see watershed_hierarchy_by_attribute).
+     *
+     * @tparam graph_t graph type
+     * @tparam T element type of edge_weights
+     * @param graph input graph, connected
+     * @param edge_weights edge weights of the input graph (1d array with one element per edge)
+     * @return a node_weighted_tree_and_mst structure composed of the binary tree, its node altitudes (a 1d array with
+     *     one element per node of the tree, of the same element type as edge_weights), and a mst_edge_map (see
+     *     watershed_hierarchy_by_attribute)
+     */
     template<typename graph_t, typename T>
     auto watershed_hierarchy_by_dynamics(
             const graph_t &graph,
