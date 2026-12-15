@@ -436,56 +436,97 @@ namespace hg {
     }
 
     /**
-     * Compute the binary partition tree of the graph.
+     * Compute the binary partition tree of the given edge weighted graph with a cluster distance defined by a user
+     * provided function.
      *
-     * At each step:
-     * 1 - the algorithm finds the edge of smallest weight.
-     * 2 - the two vertices linked by this edge are merged: the new vertex is the parent of the two merged vertices
-     * 3 - the weight of the edges linking the new vertex to the remaining vertices of the graph are updated according
-     *      to the user provided function (weight_function)
-     * 4 - repeat until a single edge remain
+     * The algorithm works on a graph whose vertices are the current clusters, initially the vertices of the input
+     * graph, and whose edge weights are the distances between the clusters, initially the weights edge_weights. At
+     * each step:
      *
-     * The initial weight of the edges (xedge_weights) and the callback (weight_function) determine the shape of the
-     * hierarchy.
+     * 1. the algorithm finds the edge of smallest weight;
+     * 2. the two vertices linked by this edge are merged: the new vertex is the parent of the two merged vertices in
+     *    the tree, and its altitude is equal to the weight of this edge;
+     * 3. for each vertex linked to one of the merged vertices, the one or two edges linking it to the merged vertices
+     *    are replaced by a single edge linking it to the new vertex, whose weight is computed by the user provided
+     *    function weight_function;
+     * 4. this is repeated until a single vertex remains.
      *
-     * The weight_function callback can be anything that defining the operator() and should follow the following pattern:
+     * The leaves of the tree are the vertices of the input graph and the altitude of a leaf is 0. The new vertices
+     * are numbered in creation order, starting from the number of vertices of the input graph: the index of a vertex
+     * is also the index of the corresponding node in the tree.
      *
+     * The edge weights edge_weights and the function weight_function determine the shape of the hierarchy. Note that
+     * the altitudes of the constructed hierarchy are not necessarily non-decreasing from the leaves to the root.
+     *
+     * When several edges have the smallest weight, the order in which they are processed is not specified.
+     *
+     * The graph must be connected, otherwise an exception is raised. It must not contain self-loops nor multiple
+     * edges between the same two vertices.
+     *
+     * The weight_function callback can be any object defining the operator() with the following pattern:
+     *
+     * \code{.cpp}
      * struct my_weighter {
-     *  ...
+     *     ...
      *
-     *  template<typename graph_t, typename neighbours_t>
-     *  void operator()(const graph_t &g,               // the current state of the graph
-     *                  index_t fusion_edge_index,      // the edge between the two vertices being merged
-     *                  index_t new_region,             // the new vertex in the graph
-     *                  index_t merged_region1,         // the first vertex merged
-     *                  index_t merged_region2,         // the second vertex merged
-     *                  neighbours_t &new_neighbours){  // list of edges to be weighted (see below)
-     *      ...
-     *      for (auto &n: new_neighbours) {
-     *          ...
-     *          n.new_edge_weight() = new_edge_value; // define the weight of this edge
-     *      }
-     *  }
+     *     template<typename graph_t, typename neighbours_t>
+     *     void operator()(const graph_t &g,               // the current state of the graph
+     *                     index_t fusion_edge_index,      // the edge between the two vertices being merged
+     *                     index_t new_region,             // the new vertex in the graph
+     *                     index_t merged_region1,         // the first vertex merged
+     *                     index_t merged_region2,         // the second vertex merged
+     *                     neighbours_t &new_neighbours) { // list of edges to be weighted (see below)
+     *         ...
+     *         for (auto &n: new_neighbours) {
+     *             ...
+     *             n.new_edge_weight() = new_edge_value; // define the weight of this edge
+     *         }
+     *     }
+     * };
+     * \endcode
      *
-     * Each element in the parameter new_neighbours represent an edge between the new vertex and another vertex of
-     * the graph. For each element of the list, the following methods are available:
-     *  - neighbour_vertex(): the other vertex
-     *  - num_edges(): returns 2 if both the two merged vertices add an edge linking themselves with neighbour_vertex()
-     *      and 1 otherwise
-     *  - first_edge_index(): the index of the edge linking one of the merged region to neighbour_vertex()
-     *  - second_edge_index(): the index of the edge linking the other merged region to neighbour_vertex() (only if num_edges()==2)
-     *  - new_edge_weight(): weight of the new edge (THIS HAS TO BE DEFINED IN THE WEIGHTING FUNCTION)
-     *  - new_edge_index(): the index of the new edge: the weighting function will probably have to track new weight values
+     * It is called after each merge, except the last one, which leaves no vertex to link to the new vertex. When it
+     * is called, the new vertex has already been added to g, without any edge, and the edges linking the merged
+     * vertices to their neighbours have not been replaced yet.
      *
-     * Example of weighting function: binary_partition_tree_min_linkage
+     * Each element of new_neighbours represents an edge between the new vertex and another vertex of the graph. For
+     * each element, the following methods are available:
      *
-     * @tparam graph_t
-     * @tparam weighter
-     * @tparam T
-     * @param graph
-     * @param xedge_weights
-     * @param weight_function
-     * @return a node weighted tree
+     * - neighbour_vertex(): the other vertex;
+     * - num_edges(): 2 if both merged vertices were linked to neighbour_vertex(), and 1 otherwise;
+     * - first_edge_index(): the index of the edge linking one of the merged vertices to neighbour_vertex();
+     * - second_edge_index(): the index of the edge linking the other merged vertex to neighbour_vertex() if
+     *   num_edges() == 2, and invalid_index otherwise;
+     * - new_edge_weight(): reference to the weight of the new edge. It must be assigned for every element of
+     *   new_neighbours, otherwise the weight of the new edge is undefined;
+     * - new_edge_index(): the index of the new edge, which is equal to first_edge_index(). The weighting function
+     *   will probably have to store information about the new edge at this index.
+     *
+     * As the new edges reuse the indices of the replaced edges, the edge indices are always smaller than the number of
+     * edges of the input graph: arrays with one element per edge of the input graph are sufficient to store
+     * information about the edges.
+     *
+     * new_neighbours and its elements are only valid during the call to weight_function: they must not be stored or
+     * used after the function returns.
+     *
+     * The array edge_weights is only used to initialize the edge weights and is not modified by the algorithm.
+     *
+     * Complexity: Without the time spent in weight_function, the computation takes \f$\mathcal{O}((m + K)\log(m))\f$
+     * time, where \f$m\f$ is the number of edges of the graph and \f$K\f$ is the sum, over all the merges, of the
+     * number of clusters adjacent to one of the two merged clusters, which is also the total number of elements given
+     * to weight_function in new_neighbours. As \f$K\f$ and \f$m\f$ are smaller than \f$n^2\f$, where \f$n\f$ is the
+     * number of vertices of the graph, the worst case time complexity is \f$\mathcal{O}(n^2\log(n))\f$. The
+     * computation can be much faster on sparse graphs where the merged clusters have few neighbours.
+     *
+     * @tparam graph_t graph type
+     * @tparam weighter type of the weighting function
+     * @tparam T element type of edge_weights
+     * @param graph input graph, connected, without self-loops nor multiple edges
+     * @param edge_weights initial edge weights of the input graph (1d array with one element per edge)
+     * @param weight_function weighting function computing the weights of the new edges (see detailed description
+     *     above)
+     * @return a node_weighted_tree structure composed of the tree and its node altitudes (a 1d array with one element
+     *     per node of the tree, of the same element type as edge_weights)
      */
     template<typename graph_t, typename weighter, typename T>
     auto
@@ -605,22 +646,40 @@ namespace hg {
 
 
     /**
-     * Binary partition tree, i.e. the agglomerative clustering, with the  minimum/single linkage rule.
+     * Compute the binary partition tree of the given edge weighted graph with the single linkage distance, also
+     * called minimum linkage distance.
      *
-     * Given a graph :math:`G=(V, E)`, with initial edge weights :math:`w`,
-     * the distance :math:`d(X,Y)` between any two clusters :math:`X` and :math:`Y` is
+     * Given a graph \f$G=(V, E)\f$ with edge weights \f$w\f$, the single linkage distance \f$d(X,Y)\f$ between two
+     * adjacent clusters (sets of vertices) \f$X\f$ and \f$Y\f$ is the smallest weight of the edges linking \f$X\f$
+     * and \f$Y\f$:
      *
-     * .. math::
+     * \f[
+     *     d(X,Y) = \min \{w(\{x,y\}) \mid x \in X, y \in Y, \{x,y\} \in E \}
+     * \f]
      *
-     *      d(X,Y) = \min \{w(\{x,y\}) | x \in X, y \in Y, \{x,y\} \in E \}
+     * Starting from the partition of \f$V\f$ into singletons, the two adjacent clusters with the smallest distance
+     * are merged, and this is repeated until a single cluster remains. The tree represents these merges: its leaves
+     * are the vertices of \f$G\f$, and each non-leaf node is the union of its two children, which are the two
+     * clusters merged at this step. The tree is thus binary, with \f$|V|\f$ leaves and \f$|V| - 1\f$ non-leaf nodes.
+     * The altitude of a leaf is 0 and the altitude of a non-leaf node is the distance between its two children. The
+     * altitude of a non-leaf node is greater than or equal to the altitudes of its non-leaf children: if the edge
+     * weights are non-negative, the altitudes are thus non-decreasing from the leaves to the root.
      *
-     * Regions are then iteratively merged following the above distance (closest first) until a single region remains.
+     * The tree and its altitudes are the ones computed by bpt_canonical (hierarchy_core.hpp) for the same graph and
+     * edge weights: the tree is the *canonical binary partition tree* of the graph, defined in the documentation of
+     * bpt_canonical, which also details how ties are broken.
      *
-     * @tparam graph_t
-     * @tparam T
-     * @param graph
-     * @param xedge_weights
-     * @return a node weighted tree
+     * The graph must be connected, otherwise an exception is raised.
+     *
+     * Complexity: The computation takes \f$\mathcal{O}(m\log(m))\f$ time, where \f$m\f$ is the number of edges of
+     * the graph (see bpt_canonical).
+     *
+     * @tparam graph_t graph type
+     * @tparam T element type of xedge_weights
+     * @param graph input graph, connected
+     * @param xedge_weights edge weights of the input graph (1d array with one element per edge)
+     * @return a node_weighted_tree structure composed of the tree and its node altitudes (a 1d array with one element
+     *     per node of the tree, of the same element type as xedge_weights)
      */
     template<typename graph_t, typename T>
     auto binary_partition_tree_min_linkage(const graph_t &graph, array_view<const T> xedge_weights) {
@@ -629,22 +688,42 @@ namespace hg {
     }
 
     /**
-     * Binary partition tree, i.e. the agglomerative clustering, with the  maximum/complete linkage rule.
+     * Compute the binary partition tree of the given edge weighted graph with the complete linkage distance, also
+     * called maximum linkage distance.
      *
-     * Given a graph :math:`G=(V, E)`, with initial edge weights :math:`w`,
-     * the distance :math:`d(X,Y)` between any two clusters :math:`X` and :math:`Y` is
+     * Given a graph \f$G=(V, E)\f$ with edge weights \f$w\f$, the complete linkage distance \f$d(X,Y)\f$ between two
+     * adjacent clusters (sets of vertices) \f$X\f$ and \f$Y\f$ is the largest weight of the edges linking \f$X\f$
+     * and \f$Y\f$:
      *
-     * .. math::
+     * \f[
+     *     d(X,Y) = \max \{w(\{x,y\}) \mid x \in X, y \in Y, \{x,y\} \in E \}
+     * \f]
      *
-     *      d(X,Y) = \max \{w(\{x,y\}) | x \in X, y \in Y, \{x,y\} \in E \}
+     * Starting from the partition of \f$V\f$ into singletons, the two adjacent clusters with the smallest distance
+     * are merged, and this is repeated until a single cluster remains. The tree represents these merges: its leaves
+     * are the vertices of \f$G\f$, and each non-leaf node is the union of its two children, which are the two
+     * clusters merged at this step. The tree is thus binary, with \f$|V|\f$ leaves and \f$|V| - 1\f$ non-leaf nodes.
+     * The altitude of a leaf is 0 and the altitude of a non-leaf node is the distance between its two children. The
+     * altitude of a non-leaf node is greater than or equal to the altitudes of its non-leaf children: if the edge
+     * weights are non-negative, the altitudes are thus non-decreasing from the leaves to the root.
      *
-     * Regions are then iteratively merged following the above distance (closest first) until a single region remains
+     * When several pairs of clusters are at the smallest distance, the order in which they are merged is not
+     * specified.
      *
-     * @tparam graph_t
-     * @tparam T
-     * @param graph
-     * @param xedge_weights
-     * @return a node weighted tree
+     * The graph must be connected, otherwise an exception is raised. It must not contain self-loops nor multiple
+     * edges between the same two vertices.
+     *
+     * Complexity: The computation takes \f$\mathcal{O}((m + K)\log(m))\f$ time, where \f$m\f$ is the number of edges
+     * of the graph and \f$K\f$ is the sum, over all the merges, of the number of clusters adjacent to one of the two
+     * merged clusters. As \f$K\f$ and \f$m\f$ are smaller than \f$n^2\f$, where \f$n\f$ is the number of vertices of
+     * the graph, the worst case time complexity is \f$\mathcal{O}(n^2\log(n))\f$.
+     *
+     * @tparam graph_t graph type
+     * @tparam T element type of xedge_weights
+     * @param graph input graph, connected, without self-loops nor multiple edges
+     * @param xedge_weights edge weights of the input graph (1d array with one element per edge)
+     * @return a node_weighted_tree structure composed of the tree and its node altitudes (a 1d array with one element
+     *     per node of the tree, of the same element type as xedge_weights)
      */
     template<typename graph_t, typename T>
     auto binary_partition_tree_complete_linkage(const graph_t &graph, array_view<const T> xedge_weights) {
@@ -656,25 +735,52 @@ namespace hg {
     }
 
     /**
-     * Binary partition tree, i.e. the agglomerative clustering, with the  average linkage rule.
+     * Compute the binary partition tree of the given edge weighted graph with the average linkage distance.
      *
-     * Given a graph :math:`G=(V, E)`, with initial edge weights :math:`w` with associated weights :math:`w'`,
-     * the distance :math:`d(X,Y)` between any two clusters :math:`X` and :math:`Y` is
+     * Given a graph \f$G=(V, E)\f$ with edge weights \f$w\f$ and positive weights \f$w_2\f$ associated to the edge
+     * weights, the average linkage distance \f$d(X,Y)\f$ between two adjacent clusters (sets of vertices) \f$X\f$ and
+     * \f$Y\f$ is the weighted mean of the weights of the edges linking \f$X\f$ and \f$Y\f$:
      *
-     * .. math::
+     * \f[
+     *     d(X,Y) = \frac{1}{Z} \sum_{x \in X, y \in Y, \{x,y\} \in E} w(\{x,y\}) \times w_2(\{x,y\})
+     * \f]
      *
-     *      d(X,Y) = \\frac{1}{Z} sum_{x \in X, y \in Y, \{x,y\} in E} w(\{x,y\}) \\times w'(\{x,y\})
+     * with \f$Z = \sum_{x \in X, y \in Y, \{x,y\} \in E} w_2(\{x,y\})\f$. The weights \f$w_2\f$ are given by
+     * xedge_weight_weights. If they are all equal to 1, \f$d(X,Y)\f$ is the arithmetic mean of the weights of the
+     * edges linking \f$X\f$ and \f$Y\f$.
      *
-     * with :math:`Z = \sum_{x \in X, y \in Y, \{x,y\} \in E} w'({x,y})`.
+     * Starting from the partition of \f$V\f$ into singletons, the two adjacent clusters with the smallest distance
+     * are merged, and this is repeated until a single cluster remains. The tree represents these merges: its leaves
+     * are the vertices of \f$G\f$, and each non-leaf node is the union of its two children, which are the two
+     * clusters merged at this step. The tree is thus binary, with \f$|V|\f$ leaves and \f$|V| - 1\f$ non-leaf nodes.
+     * The altitude of a leaf is 0 and the altitude of a non-leaf node is the distance between its two children. The
+     * altitude of a non-leaf node is greater than or equal to the altitudes of its non-leaf children, up to
+     * floating-point rounding errors: if the edge weights are non-negative, the altitudes are thus non-decreasing from
+     * the leaves to the root.
      *
-     * Regions are then iteratively merged following the above distance (closest first) until a single region remains
+     * The distances are computed with the element type T of the edge weights, which should be a floating point type:
+     * with an integral type, the intermediate means are truncated and the result is not the average linkage
+     * hierarchy.
      *
-     * @tparam graph_t
-     * @tparam T
-     * @param graph
-     * @param xedge_weights
-     * @param xedge_weight_weights
-     * @return a node weighted tree
+     * When several pairs of clusters are at the smallest distance, the order in which they are merged is not
+     * specified.
+     *
+     * The graph must be connected, otherwise an exception is raised. It must not contain self-loops nor multiple
+     * edges between the same two vertices.
+     *
+     * Complexity: The computation takes \f$\mathcal{O}((m + K)\log(m))\f$ time, where \f$m\f$ is the number of edges
+     * of the graph and \f$K\f$ is the sum, over all the merges, of the number of clusters adjacent to one of the two
+     * merged clusters. As \f$K\f$ and \f$m\f$ are smaller than \f$n^2\f$, where \f$n\f$ is the number of vertices of
+     * the graph, the worst case time complexity is \f$\mathcal{O}(n^2\log(n))\f$.
+     *
+     * @tparam graph_t graph type
+     * @tparam T element type of xedge_weights and xedge_weight_weights, preferably a floating point type
+     * @param graph input graph, connected, without self-loops nor multiple edges
+     * @param xedge_weights edge weights of the input graph (1d array with one element per edge)
+     * @param xedge_weight_weights positive weights of the edge weights of the input graph (1d array with one element
+     *     per edge)
+     * @return a node_weighted_tree structure composed of the tree and its node altitudes (a 1d array with one element
+     *     per node of the tree, of element type T)
      */
     template<typename graph_t, typename T>
     auto binary_partition_tree_average_linkage(const graph_t &graph,
@@ -689,38 +795,71 @@ namespace hg {
     }
 
     /**
-     * Binary partition tree, i.e. the agglomerative clustering, with the exponential linkage rule.
+     * Compute the binary partition tree of the given edge weighted graph with the exponential linkage distance.
      *
-     * Given a graph :math:`G=(V, E)`, with initial edge weights :math:`w` with associated weights :math:`w'` and
-     * real parameter :math:`\\aplha`, the distance :math:`d(X,Y)` between any two clusters :math:`X` and :math:`Y` is
+     * Given a graph \f$G=(V, E)\f$ with edge weights \f$w\f$, positive weights \f$w_2\f$ associated to the edge
+     * weights and a real parameter \f$\alpha\f$, the exponential linkage distance \f$d(X,Y)\f$ between two adjacent
+     * clusters (sets of vertices) \f$X\f$ and \f$Y\f$ is
      *
-     * .. math::
+     * \f[
+     *     d(X,Y) = \frac{1}{Z} \sum_{x \in X, y \in Y, \{x,y\} \in E}
+     *     w_2(\{x,y\}) \times \exp(\alpha \times w(\{x,y\})) \times w(\{x,y\})
+     * \f]
      *
-     *      d(X,Y) = \\frac{1}{Z} \sum_{x \in X, y \in Y, \{x,y\} in E} w'(\{x,y\}) \\times \exp(\\alpha * w(\{x,y\})) \\times w({x,y})
+     * with \f$Z = \sum_{x \in X, y \in Y, \{x,y\} \in E} w_2(\{x,y\}) \times \exp(\alpha \times w(\{x,y\}))\f$. The
+     * weights \f$w_2\f$ are given by xedge_weight_weights.
      *
-     * with :math:`Z = \sum_{x \in X, y \in Y, \{x,y\} \in E} w'(\{x,y\}) \\times \exp(\\alpha * w(\{x,y\}))`.
+     * \f$d(X,Y)\f$ is a weighted mean of the weights of the edges linking \f$X\f$ and \f$Y\f$, which gives more
+     * importance to the largest weights if \f$\alpha > 0\f$, and to the smallest weights if \f$\alpha < 0\f$. In
+     * particular:
      *
-     * Regions are then iteratively merged following the above distance (closest first) until a single region remains
+     * - if \f$\alpha = 0\f$, \f$d\f$ is the average linkage distance (see binary_partition_tree_average_linkage);
+     * - when \f$\alpha\f$ tends to \f$+\infty\f$, \f$d\f$ tends to the complete linkage distance (see
+     *   binary_partition_tree_complete_linkage); and
+     * - when \f$\alpha\f$ tends to \f$-\infty\f$, \f$d\f$ tends to the single linkage distance (see
+     *   binary_partition_tree_min_linkage).
      *
-     * Note that:
+     * Starting from the partition of \f$V\f$ into singletons, the two adjacent clusters with the smallest distance
+     * are merged, and this is repeated until a single cluster remains. The tree represents these merges: its leaves
+     * are the vertices of \f$G\f$, and each non-leaf node is the union of its two children, which are the two
+     * clusters merged at this step. The tree is thus binary, with \f$|V|\f$ leaves and \f$|V| - 1\f$ non-leaf nodes.
+     * The altitude of a leaf is 0 and the altitude of a non-leaf node is the distance between its two children. The
+     * altitude of a non-leaf node is greater than or equal to the altitudes of its non-leaf children, up to
+     * floating-point rounding errors: if the edge weights are non-negative, the altitudes are thus non-decreasing from
+     * the leaves to the root.
      *
-     *   - :math:`\\apha=0` is equivalent to average linkage clustering
-     *   - :math:`\\alpha=-\infty` is equivalent to single linkage clustering
-     *   - :math:`\\alpha=+\infty` is equivalent to complete linkage clustering
+     * The distances and the values \f$\exp(\alpha \times w(\{x,y\}))\f$ are computed with the element type T of the
+     * edge weights, which should be a floating point type. \f$\alpha\f$ must be finite. If
+     * \f$|\alpha \times w(\{x,y\})|\f$ is too large, the values \f$\exp(\alpha \times w(\{x,y\}))\f$ overflow or
+     * underflow and the result is meaningless.
+     *
+     * When several pairs of clusters are at the smallest distance, the order in which they are merged is not
+     * specified.
+     *
+     * The graph must be connected, otherwise an exception is raised. It must not contain self-loops nor multiple
+     * edges between the same two vertices.
      *
      * See:
      *
-     *      Nishant Yadav, Ari Kobren, Nicholas Monath, Andrew Mccallum ;
-     *      Supervised Hierarchical Clustering with Exponential Linkage
+     *      Nishant Yadav, Ari Kobren, Nicholas Monath, Andrew Mccallum.
+     *      "Supervised Hierarchical Clustering with Exponential Linkage"
+     *      (http://proceedings.mlr.press/v97/yadav19a.html)
      *      Proceedings of the 36th International Conference on Machine Learning, PMLR 97:6973-6983, 2019.
      *
-     * @tparam graph_t
-     * @tparam T
-     * @param graph
-     * @param xedge_weights
-     * @param alpha
-     * @param xedge_weight_weights
-     * @return a node weighted tree
+     * Complexity: The computation takes \f$\mathcal{O}((m + K)\log(m))\f$ time, where \f$m\f$ is the number of edges
+     * of the graph and \f$K\f$ is the sum, over all the merges, of the number of clusters adjacent to one of the two
+     * merged clusters. As \f$K\f$ and \f$m\f$ are smaller than \f$n^2\f$, where \f$n\f$ is the number of vertices of
+     * the graph, the worst case time complexity is \f$\mathcal{O}(n^2\log(n))\f$.
+     *
+     * @tparam graph_t graph type
+     * @tparam T element type of xedge_weights and xedge_weight_weights, preferably a floating point type
+     * @param graph input graph, connected, without self-loops nor multiple edges
+     * @param xedge_weights edge weights of the input graph (1d array with one element per edge)
+     * @param alpha exponential parameter (finite real number)
+     * @param xedge_weight_weights positive weights of the edge weights of the input graph (1d array with one element
+     *     per edge)
+     * @return a node_weighted_tree structure composed of the tree and its node altitudes (a 1d array with one element
+     *     per node of the tree, of element type T)
      */
     template<typename graph_t, typename T>
     auto binary_partition_tree_exponential_linkage(const graph_t &graph,
@@ -737,35 +876,64 @@ namespace hg {
     }
 
     /**
-     * Binary partition tree, i.e. the agglomerative clustering, with the Ward linkage rule.
+     * Compute the binary partition tree of the given graph with the Ward linkage distance.
      *
-     * Given a graph :math:`G=(V, E)`, with initial edge weights :math:`w` with associated weights :math:`w'`,
-     * the distance :math:`d(X,Y)` between any two clusters :math:`X` and :math:`Y` is
+     * Each vertex \f$v\f$ of the graph \f$G=(V, E)\f$ is associated to a centroid \f$\vec{v}\f$ (a vector given by
+     * xvertex_centroids) and to a positive size \f$s(v)\f$ (given by xvertex_sizes, for example the number of
+     * elements represented by \f$v\f$). The size \f$|X|\f$ of a cluster (set of vertices) \f$X\f$ is the sum of the
+     * sizes of its vertices, and its centroid \f$\vec{X}\f$ is the mean of the centroids of its vertices weighted by
+     * their sizes:
      *
-     * .. math::
+     * \f[
+     *     |X| = \sum_{v \in X} s(v) \qquad \textrm{and} \qquad \vec{X} = \frac{1}{|X|} \sum_{v \in X} s(v)
+     *     \times \vec{v}
+     * \f]
      *
-     *      d(X,Y) = \\frac{| X |\\times| Y |}{| X |+| Y |} \| \\vec{X} - \\vec{Y} \|^2
+     * The Ward linkage distance \f$d(X,Y)\f$ between two adjacent clusters \f$X\f$ and \f$Y\f$ is
      *
-     * where :math:`\\vec{X}` and :math:`\\vec{Y}` are the centroids of  :math:`X` and  :math:`Y`.
+     * \f[
+     *     d(X,Y) = \frac{| X |\times| Y |}{| X |+| Y |} \| \vec{X} - \vec{Y} \|^2
+     * \f]
      *
-     * Regions are then iteratively merged following the above distance (closest first) until a single region remains
+     * where \f$\| \cdot \|\f$ is the Euclidean norm.
      *
-     * Note that the Ward distance is not necessarily strictly increasing when processing a non complete graph.
-     * This can be corrected afterward with an altitude correction strategy. Valid values for ``altitude correction`` are:
+     * Starting from the partition of \f$V\f$ into singletons, the two adjacent clusters with the smallest distance
+     * are merged, and this is repeated until a single cluster remains. The tree represents these merges: its leaves
+     * are the vertices of \f$G\f$, and each non-leaf node is the union of its two children, which are the two
+     * clusters merged at this step. The tree is thus binary, with \f$|V|\f$ leaves and \f$|V| - 1\f$ non-leaf nodes.
      *
-     *      - ``"none"``: nothing is done and the altitude of a node is equal to the Ward distance between its 2 children;
-     *          this may not be non-decreasing
-     *      - ``"max"``: the altitude of a node :math:`n` is defined as the maximum of the the Ward distance associated
-     *          to each node in the subtree rooted in :math:`n`.
+     * When several pairs of clusters are at the smallest distance, the order in which they are merged is not
+     * specified.
      *
-     * @tparam graph_t
-     * @tparam T1
-     * @tparam T2
-     * @param graph
-     * @param xvertex_centroids Centroids of the graph vertices (must be a 2d array)
-     * @param xvertex_sizes Size (number of elements) of the graph vertices
-     * @param altitude_correction can be ``"none"`` or ``"max"`` (default)
-     * @return a node weighted tree
+     * The distance between two merged clusters can be smaller than the distance between the children of one of them:
+     * the Ward distances of the nodes are not necessarily non-decreasing from the leaves to the root, unless the graph
+     * is complete (up to floating-point rounding errors). The altitudes of the tree are computed from these distances
+     * according to altitude_correction:
+     *
+     * - "none": the altitude of a leaf is 0 and the altitude of a non-leaf node is the Ward distance between its two
+     *   children; these altitudes may decrease from a node to its parent;
+     * - "max" (default): the altitude of a node \f$n\f$ is the maximum of the Ward distances of the non-leaf nodes of
+     *   the subtree rooted in \f$n\f$ (0 for a leaf); these altitudes are non-decreasing from the leaves to the root.
+     *
+     * The graph must be connected, otherwise an exception is raised. It must not contain self-loops nor multiple
+     * edges between the same two vertices.
+     *
+     * Complexity: The computation takes \f$\mathcal{O}((m + K)(D + \log(m)))\f$ time, where \f$m\f$ is the number of
+     * edges of the graph, \f$D\f$ is the dimension of the centroids, and \f$K\f$ is the sum, over all the merges, of
+     * the number of clusters adjacent to one of the two merged clusters. As \f$K\f$ and \f$m\f$ are smaller than
+     * \f$n^2\f$, where \f$n\f$ is the number of vertices of the graph, the worst case time complexity is
+     * \f$\mathcal{O}(n^2(D + \log(n)))\f$.
+     *
+     * @tparam graph_t graph type
+     * @tparam T1 element type of xvertex_centroids
+     * @tparam T2 element type of xvertex_sizes
+     * @param graph input graph, connected, without self-loops nor multiple edges
+     * @param xvertex_centroids centroids of the graph vertices (2d array: one row per vertex, one column per
+     *     dimension)
+     * @param xvertex_sizes positive sizes of the graph vertices (1d array with one element per vertex)
+     * @param altitude_correction can be "none" or "max" (default), otherwise a std::runtime_error is thrown
+     * @return a node_weighted_tree structure composed of the tree and its node altitudes (a 1d array of element type
+     *     double with one element per node of the tree)
      */
     template<typename graph_t, typename T1, typename T2>
     auto binary_partition_tree_ward_linkage(const graph_t &graph,
