@@ -171,5 +171,67 @@ class TestWatershedHierarchy(unittest.TestCase):
                     np.testing.assert_array_equal(tree.parents(), (0,))
                     np.testing.assert_array_equal(altitudes, (0,))
 
+    def assert_binary_hierarchy_mst(self, graph, tree):
+        # each non-leaf node is created by an edge of graph linking two of its descendants, and these edges form a
+        # minimum spanning tree of graph attached to the tree
+        self.assertTrue(hg.CptBinaryHierarchy.validate(tree))
+        num_leaves = tree.num_leaves()
+        mst_edge_map = tree.mst_edge_map
+        self.assertEqual(mst_edge_map.size, tree.num_vertices() - num_leaves)
+        sources, targets = graph.edge_list()
+        nodes = tree.lowest_common_ancestor(sources[mst_edge_map], targets[mst_edge_map])
+        np.testing.assert_array_equal(nodes, np.arange(num_leaves, tree.num_vertices()))
+
+        mst = tree.mst
+        self.assertEqual(mst.num_vertices(), graph.num_vertices())
+        self.assertEqual(mst.num_edges(), graph.num_vertices() - 1)
+        np.testing.assert_array_equal(hg.CptMinimumSpanningTree.get_edge_map(mst), mst_edge_map)
+        self.assertTrue(hg.CptMinimumSpanningTree.get_base_graph(mst) is graph)
+        mst_sources, mst_targets = mst.edge_list()
+        np.testing.assert_array_equal(mst_sources, sources[mst_edge_map])
+        np.testing.assert_array_equal(mst_targets, targets[mst_edge_map])
+
+    def test_watershed_hierarchies_binary_mst(self):
+        graph = hg.get_4_adjacency_graph((3, 3))
+        edge_weights = np.asarray((0, 0, 1, 3, 0, 4, 2, 4, 1, 3, 4, 0))
+        graph2 = hg.get_4_adjacency_graph((4, 5))
+        edge_weights2 = np.asarray((3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3, 2, 3, 8, 4, 6, 2, 6, 4, 3, 3, 8, 3,
+                                    2, 7, 9), dtype=np.float64)
+        for g, w in ((graph, edge_weights), (graph2, edge_weights2)):
+            functions = (
+                lambda: hg.watershed_hierarchy_by_area(g, w, canonize_tree=False),
+                lambda: hg.watershed_hierarchy_by_area(g, w, np.arange(1, g.num_vertices() + 1),
+                                                       canonize_tree=False),
+                lambda: hg.watershed_hierarchy_by_volume(g, w, canonize_tree=False),
+                lambda: hg.watershed_hierarchy_by_dynamics(g, w, canonize_tree=False),
+                lambda: hg.watershed_hierarchy_by_number_of_parents(g, w, canonize_tree=False),
+                lambda: hg.watershed_hierarchy_by_attribute(g, w, lambda t, a: hg.attribute_area(t),
+                                                            canonize_tree=False),
+            )
+            for f in functions:
+                tree, altitudes = f()
+                self.assert_binary_hierarchy_mst(g, tree)
+
+        # the minima are {0, 1, 3}, {2, 5} and {7, 8}: one vertex of each minimum is given its rank
+        minima_ranks = np.zeros(graph.num_vertices(), dtype=np.uint64)
+        minima_ranks[[0, 2, 7]] = (3, 1, 2)
+        tree, altitudes = hg.watershed_hierarchy_by_minima_ordering(graph, edge_weights, minima_ranks,
+                                                                    canonize_tree=False)
+        self.assert_binary_hierarchy_mst(graph, tree)
+
+    def test_watershed_hierarchies_binary_filtering(self):
+        graph = hg.get_4_adjacency_graph((4, 5))
+        edge_weights = np.asarray((3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3, 2, 3, 8, 4, 6, 2, 6, 4, 3, 3, 8, 3,
+                                   2, 7, 9), dtype=np.float64)
+        size_threshold = 3
+        functions = (hg.watershed_hierarchy_by_area, hg.watershed_hierarchy_by_volume,
+                     hg.watershed_hierarchy_by_dynamics)
+        for f in functions:
+            # filtering uses the minimum spanning tree attached to the binary hierarchy
+            tree, altitudes = f(graph, edge_weights, canonize_tree=False)
+            filtered_tree, filtered_altitudes = hg.filter_small_nodes_from_tree(tree, altitudes, size_threshold)
+            labels = hg.labelisation_horizontal_cut_from_threshold(filtered_tree, filtered_altitudes, 0)
+            self.assertTrue(np.all(np.unique(labels, return_counts=True)[1] >= size_threshold))
+
 if __name__ == '__main__':
     unittest.main()

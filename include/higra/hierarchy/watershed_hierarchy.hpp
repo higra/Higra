@@ -44,6 +44,22 @@ namespace hg {
             result(root(tree)) = attribute(root(tree));
             return result;
         };
+
+        /*
+         * Compute the binary partition tree by altitude ordering of the minimum spanning tree mst of graph, weighted
+         * by mst_edge_weights, and express its mst_edge_map in terms of the edges of graph: mst_edge_map maps the
+         * edges of mst to the edges of graph.
+         */
+        template<typename graph_t, typename T>
+        auto bpt_canonical_on_mst(const graph_t &mst,
+                                  const T &mst_edge_weights,
+                                  const array_1d<index_t> &mst_edge_map) {
+            auto res = bpt_canonical(mst, mst_edge_weights);
+            for (index_t i = 0; i < (index_t) res.mst_edge_map.size(); i++) {
+                res.mst_edge_map(i) = mst_edge_map(res.mst_edge_map(i));
+            }
+            return res;
+        };
     }
 
     /**
@@ -104,9 +120,9 @@ namespace hg {
      * @param attribute_functor function computing the regional attribute on a binary partition tree from the tree and
      *     its node altitudes
      * @return a node_weighted_tree_and_mst structure composed of the binary tree, its node altitudes (a 1d array with
-     *     one element per node of the tree, of the element type of the attribute values), and a mst_edge_map whose
-     *     values are edge indices of the minimum spanning tree subgraph_spanning(graph, bpt_canonical(graph,
-     *     edge_weights).mst_edge_map), not of graph
+     *     one element per node of the tree, of the element type of the attribute values), and a mst_edge_map (a 1d
+     *     array with one element per non-leaf node of the tree): mst_edge_map(i) is the index of the edge of graph
+     *     that created the non-leaf node num_leaves(tree) + i, and these edges form a minimum spanning tree of graph
      */
     template<typename graph_t, typename T, typename F>
     auto watershed_hierarchy_by_attribute(
@@ -136,7 +152,7 @@ namespace hg {
 
         auto mst_edge_weights = persistence.slice(num_leaves(bpt), num_vertices(bpt));
 
-        return bpt_canonical(mst, mst_edge_weights);
+        return watershed_hierarchy_internal::bpt_canonical_on_mst(mst, mst_edge_weights, mst_edge_map);
     };
 
     /**
@@ -195,9 +211,8 @@ namespace hg {
      * @param minima_ranks rank of each minimum, given on exactly one of its vertices, and 0 for all the other vertices
      *     (1d array of non-negative integers with one element per vertex)
      * @return a node_weighted_tree_and_mst structure composed of the binary tree, its node altitudes (a 1d array with
-     *     one element per node of the tree, of the same element type as minima_ranks), and a mst_edge_map whose values
-     *     are edge indices of the minimum spanning tree subgraph_spanning(graph, bpt_canonical(graph,
-     *     edge_weights).mst_edge_map), not of graph
+     *     one element per node of the tree, of the same element type as minima_ranks), and a mst_edge_map (see
+     *     watershed_hierarchy_by_attribute)
      */
     template<typename graph_t, typename T1, typename T2>
     auto watershed_hierarchy_by_minima_ordering(
@@ -222,7 +237,7 @@ namespace hg {
 
         auto mst_edge_weights = persistence.slice(num_leaves(bpt), num_vertices(bpt));
 
-        return bpt_canonical(mst, mst_edge_weights);
+        return watershed_hierarchy_internal::bpt_canonical_on_mst(mst, mst_edge_weights, mst_edge_map);
     };
 
     /**

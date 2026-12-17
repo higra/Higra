@@ -355,6 +355,17 @@ Unreleased
   accepts negative indices, which count from the end, and raises ``IndexError`` for an index out of range instead
   of reading out of bounds.
 
+- Fix the minimum spanning tree attached to the binary hierarchies returned by the watershed hierarchy functions
+  (:func:`~higra.watershed_hierarchy_by_area`, :func:`~higra.watershed_hierarchy_by_volume`,
+  :func:`~higra.watershed_hierarchy_by_dynamics`, :func:`~higra.watershed_hierarchy_by_number_of_parents`,
+  :func:`~higra.watershed_hierarchy_by_attribute` and :func:`~higra.watershed_hierarchy_by_minima_ordering`) with
+  ``canonize_tree=False``: the ``mst_edge_map`` and ``mst`` of the tree contained wrong edges of the input graph as
+  soon as the graph was not a path. :func:`~higra.filter_small_nodes_from_tree`,
+  :func:`~higra.filter_weak_frontier_nodes_from_tree` and :func:`~higra.filter_non_relevant_node_from_tree` could
+  raise ``RuntimeError: Input graph must be connected`` on such hierarchies. In C++, the ``mst_edge_map`` returned
+  by ``watershed_hierarchy_by_attribute``, ``watershed_hierarchy_by_minima_ordering`` and the functions based on
+  them now contains edge indices of the input graph.
+
 0.6.13
 ------
 
