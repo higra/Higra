@@ -4,6 +4,10 @@ Changelog
 Unreleased
 ----------
 
+- Fix :func:`~higra.filter_non_relevant_node_from_tree`, :func:`~higra.filter_small_nodes_from_tree` and
+  :func:`~higra.filter_weak_frontier_nodes_from_tree`, which modified the given ``altitudes`` array when the input
+  tree is a binary hierarchy (:class:`~higra.CptBinaryHierarchy`).
+
 - Fix :func:`~higra.component_tree_multivariate_tree_of_shapes_image2d` with ``padding`` set to ``"zero"`` or
   ``"mean"``, ``immersion=False`` and ``original_size=True``: the leaves of the returned tree did not correspond
   to the pixels of the input image.

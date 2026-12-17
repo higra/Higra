@@ -174,7 +174,9 @@ class TestAlgorithmTree(unittest.TestCase):
             area_min_children = hg.accumulate_parallel(tree, area, hg.Accumulators.min)
             return area_min_children < 3
 
+        altitudes_copy = altitudes.copy()
         res_tree, res_altitudes = hg.filter_non_relevant_node_from_tree(tree, altitudes, functor, canonize_tree=False)
+        self.assertTrue(np.all(altitudes == altitudes_copy))
 
         sm = hg.saliency(res_tree, res_altitudes)
         sm_ref = np.asarray((0, 0, 0, 0, 1, 0, 0))
@@ -187,6 +189,7 @@ class TestAlgorithmTree(unittest.TestCase):
         self.assertTrue(np.all(res_altitudes == ref_altitudes))
 
         res_tree, res_altitudes = hg.filter_non_relevant_node_from_tree(tree, altitudes, functor, canonize_tree=True)
+        self.assertTrue(np.all(altitudes == altitudes_copy))
 
         sm = hg.saliency(res_tree, res_altitudes)
         sm_ref = np.asarray((0, 0, 0, 0, 1, 0, 0))
@@ -229,6 +232,26 @@ class TestAlgorithmTree(unittest.TestCase):
         sm = hg.saliency(res_tree, res_altitudes, handle_rag=True)
         sm_ref = np.asarray((0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0))
         self.assertTrue(np.all(sm == sm_ref))
+
+    def test_filter_nodes_from_tree_preserves_input_altitudes(self):
+        g = hg.get_4_adjacency_graph((2, 3))
+        edge_weights = np.asarray((1., 2, 3, 4, 5, 6, 7))
+
+        binary_tree, binary_altitudes = hg.bpt_canonical(g, edge_weights)
+        qfz_tree, qfz_altitudes = hg.quasi_flat_zone_hierarchy(g, edge_weights)
+
+        for tree, altitudes in ((binary_tree, binary_altitudes), (qfz_tree, qfz_altitudes)):
+            altitudes_copy = altitudes.copy()
+
+            hg.filter_small_nodes_from_tree(tree, altitudes, 3)
+            self.assertTrue(np.all(altitudes == altitudes_copy))
+
+            hg.filter_weak_frontier_nodes_from_tree(tree, altitudes, edge_weights, 5)
+            self.assertTrue(np.all(altitudes == altitudes_copy))
+
+            hg.filter_non_relevant_node_from_tree(tree, altitudes,
+                                                  lambda t, a: np.ones(t.num_vertices(), dtype=np.bool_))
+            self.assertTrue(np.all(altitudes == altitudes_copy))
 
     def test_filter_weak_frontier_nodes_from_tree(self):
         g = hg.get_4_adjacency_graph((1, 8))
