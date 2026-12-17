@@ -173,4 +173,65 @@ namespace test_watershed_hierarchy {
         REQUIRE((res.tree.parents() == ref.tree.parents()));
         REQUIRE((res.altitudes == ref.altitudes));
     }
+
+    // checks that mst_edge_map(i) is an edge of graph whose extremities have the non-leaf node num_leaves(tree) + i as
+    // lowest common ancestor
+    template<typename graph_t, typename result_t>
+    void check_mst_edge_map(const graph_t &graph, const result_t &res) {
+        auto &tree = res.tree;
+        auto &mst_edge_map = res.mst_edge_map;
+        REQUIRE(((index_t) mst_edge_map.size() == num_vertices(tree) - num_leaves(tree)));
+        auto depth = hg::zeros<index_t>({num_vertices(tree)});
+        for (auto n: root_to_leaves_iterator(tree, leaves_it::include, root_it::exclude)) {
+            depth(n) = depth(parent(n, tree)) + 1;
+        }
+        for (index_t i = 0; i < (index_t) mst_edge_map.size(); i++) {
+            REQUIRE((mst_edge_map(i) >= 0));
+            REQUIRE((mst_edge_map(i) < (index_t) num_edges(graph)));
+            auto e = edge_from_index(mst_edge_map(i), graph);
+            index_t u = source(e, graph);
+            index_t v = target(e, graph);
+            while (u != v) {
+                if (depth(u) >= depth(v)) {
+                    u = parent(u, tree);
+                } else {
+                    v = parent(v, tree);
+                }
+            }
+            REQUIRE((u == (index_t) num_leaves(tree) + i));
+        }
+    }
+
+    TEST_CASE("watershed hierarchies mst edge map indexes the edges of the graph", "[watershed_hierarchy]") {
+        auto g = hg::get_4_adjacency_graph({3, 3});
+        array_1d<int> edge_weights{0, 0, 1, 3, 0, 4, 2, 4, 1, 3, 4, 0};
+        array_1d<int> vertex_weights{1, 2, 3, 4, 5, 6, 7, 8, 9};
+
+        check_mst_edge_map(g, watershed_hierarchy_by_area(g, edge_weights));
+        check_mst_edge_map(g, watershed_hierarchy_by_area(g, edge_weights, vertex_weights));
+        check_mst_edge_map(g, watershed_hierarchy_by_volume(g, edge_weights));
+        check_mst_edge_map(g, watershed_hierarchy_by_dynamics(g, edge_weights));
+        auto area = [](const hg::tree &tree, const array_1d<int> &) {
+            return hg::cast<double>(attribute_area(tree));
+        };
+        check_mst_edge_map(g, watershed_hierarchy_by_attribute(g, edge_weights, area));
+
+        auto g2 = hg::get_4_adjacency_graph({4, 5});
+        array_1d<double> edge_weights2{3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3, 2, 3, 8, 4, 6, 2, 6, 4, 3, 3,
+                                       8, 3, 2, 7, 9};
+        check_mst_edge_map(g2, watershed_hierarchy_by_area(g2, edge_weights2));
+        check_mst_edge_map(g2, watershed_hierarchy_by_dynamics(g2, edge_weights2));
+    }
+
+    TEST_CASE("watershed hierarchy by minima ordering mst edge map indexes the edges of the graph",
+              "[watershed_hierarchy]") {
+        auto g = hg::get_4_adjacency_graph({3, 3});
+        array_1d<int> edge_weights{0, 0, 1, 3, 0, 4, 2, 4, 1, 3, 4, 0};
+        // the minima are {0, 1, 3}, {2, 5} and {7, 8}: one vertex of each minimum is given its rank
+        auto ranks = hg::zeros<unsigned int>({num_vertices(g)});
+        ranks(0) = 3;
+        ranks(2) = 1;
+        ranks(7) = 2;
+        check_mst_edge_map(g, watershed_hierarchy_by_minima_ordering(g, edge_weights, ranks));
+    }
 }
