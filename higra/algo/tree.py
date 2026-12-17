@@ -214,7 +214,7 @@ def filter_non_relevant_node_from_tree(tree, altitudes, non_relevant_functor, le
     mst = hg.CptBinaryHierarchy.get_mst(tree)
     deleted_frontier_nodes = non_relevant_functor(tree, altitudes)
 
-    mst_edge_weights = altitudes[tree.num_leaves():]
+    mst_edge_weights = altitudes[tree.num_leaves():].copy()
     mst_edge_weights[deleted_frontier_nodes[tree.num_leaves():]] = 0
     tree, altitudes = hg.bpt_canonical(mst, mst_edge_weights)
 
