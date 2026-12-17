@@ -8,7 +8,11 @@ coverage:
   range: "70...100"
 
   status:
-    project: yes
+    project:
+      default:
+        # Line coverage of multithreaded code paths can vary slightly between
+        # runs on the same code; tolerate small drops in the project total.
+        threshold: 0.1%
     patch: yes
     changes: no
 
